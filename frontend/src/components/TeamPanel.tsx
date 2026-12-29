@@ -88,6 +88,28 @@ function formatDateLabel(value: string) {
   }).format(new Date(Date.UTC(year, month - 1, day, 15)));
 }
 
+function getWeekDates(value: string) {
+  if (!value) return [];
+  const [year, month, day] = value.split("-").map(Number);
+  const monday = new Date(Date.UTC(year, month - 1, day, 12));
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(monday);
+    date.setUTCDate(monday.getUTCDate() + index);
+    return date.toISOString().slice(0, 10);
+  });
+}
+
+function formatWeekDate(value: string) {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+  }).format(new Date(Date.UTC(year, month - 1, day, 15)));
+}
+
 function formatNotificationDate(value: string) {
   return new Intl.DateTimeFormat("pt-BR", {
     timeZone: "America/Sao_Paulo",
@@ -143,9 +165,14 @@ export default function TeamPanel() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState("");
   const [scheduleDate, setScheduleDate] = useState("");
+  const [agendaView, setAgendaView] = useState<"day" | "week">("day");
   const [schedule, setSchedule] = useState<SchedulePayload>({ appointments: [], staff: [] });
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [scheduleError, setScheduleError] = useState("");
+  const [weekSchedules, setWeekSchedules] = useState<Record<string, SchedulePayload>>({});
+  const [weekBusy, setWeekBusy] = useState(false);
+  const [weekError, setWeekError] = useState("");
+  const [weekRefresh, setWeekRefresh] = useState(0);
   const [staffFilter, setStaffFilter] = useState("all");
   const [editorStaffId, setEditorStaffId] = useState("");
   const [editorShifts, setEditorShifts] = useState<Shift[]>([]);
@@ -216,6 +243,35 @@ export default function TeamPanel() {
     if (!user || !session || !scheduleDate) return;
     void loadSchedule(user, scheduleDate);
   }, [loadSchedule, scheduleDate, session, user]);
+
+  const weekDates = useMemo(() => getWeekDates(scheduleDate), [scheduleDate]);
+
+  useEffect(() => {
+    if (agendaView !== "week" || !user || !session || weekDates.length !== 7) return;
+    let mounted = true;
+    setWeekBusy(true);
+    setWeekError("");
+    setWeekSchedules({});
+    void Promise.all(weekDates.map(async (date) => {
+      const payload = await requestTeam<SchedulePayload>(
+        user,
+        `/api/team/schedule?date=${encodeURIComponent(date)}`,
+      );
+      return [date, payload] as const;
+    }))
+      .then((entries) => {
+        if (mounted) setWeekSchedules(Object.fromEntries(entries));
+      })
+      .catch((error: unknown) => {
+        if (mounted) setWeekError(getErrorMessage(error, "Não foi possível carregar a agenda da semana."));
+      })
+      .finally(() => {
+        if (mounted) setWeekBusy(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [agendaView, scheduleDate, session, user, weekDates, weekRefresh]);
 
   useEffect(() => {
     if (!user || session?.role !== "owner") {
@@ -314,9 +370,12 @@ export default function TeamPanel() {
         body: JSON.stringify({ bookingId: appointment.id }),
       });
       setNotice("Reserva cancelada; o horário voltou a ficar disponível.");
-      await loadSchedule(user, scheduleDate);
+      if (agendaView === "week") setWeekRefresh((current) => current + 1);
+      else await loadSchedule(user, scheduleDate);
     } catch (error) {
-      setScheduleError(getErrorMessage(error, "Não foi possível cancelar a reserva."));
+      const message = getErrorMessage(error, "Não foi possível cancelar a reserva.");
+      if (agendaView === "week") setWeekError(message);
+      else setScheduleError(message);
     }
   }
 
@@ -464,14 +523,18 @@ export default function TeamPanel() {
 
       {user && session && (
         <>
-          <section className="team-toolbar" aria-label="Filtros da agenda">
+          <section className="team-toolbar" aria-label="Controles da agenda">
             <div className="team-identity">
               <span className="team-identity-avatar" aria-hidden="true">{session.email.slice(0, 1).toUpperCase()}</span>
               <div><strong>{session.email}</strong><span>{roleLabel}</span></div>
             </div>
             <div className="team-filters">
+              <div className="team-view-switch" role="group" aria-label="Período da agenda">
+                <button type="button" aria-pressed={agendaView === "day"} onClick={() => setAgendaView("day")}>Dia</button>
+                <button type="button" aria-pressed={agendaView === "week"} onClick={() => setAgendaView("week")}>Semana</button>
+              </div>
               <label>
-                Dia
+                Data
                 <input type="date" value={scheduleDate} onChange={(event) => setScheduleDate(event.target.value)} />
               </label>
               <label>
@@ -484,7 +547,8 @@ export default function TeamPanel() {
             </div>
           </section>
 
-          {scheduleError && <p className="team-message team-message-error" role="alert">{scheduleError}</p>}
+          {agendaView === "day" && scheduleError && <p className="team-message team-message-error" role="alert">{scheduleError}</p>}
+          {agendaView === "week" && weekError && <p className="team-message team-message-error" role="alert">{weekError}</p>}
           {notice && <p className="team-message team-message-success" role="status">{notice}</p>}
 
           {session.role === "owner" && (
@@ -550,43 +614,95 @@ export default function TeamPanel() {
             </section>
           )}
 
-          <div className="team-dashboard-grid">
-            <section className="team-card team-agenda-card" aria-labelledby="team-agenda-title">
-              <div className="team-section-heading">
-                <div>
-                  <span className="eyebrow">{formatDateLabel(scheduleDate)}</span>
-                  <h2 id="team-agenda-title">Agenda do dia</h2>
+          <div className={`team-dashboard-grid ${agendaView === "week" ? "is-week-view" : ""}`}>
+            {agendaView === "week" ? (
+              <section className="team-card team-week-card" aria-labelledby="team-agenda-title">
+                <div className="team-section-heading">
+                  <div>
+                    <span className="eyebrow">{weekDates[0] ? formatWeekDate(weekDates[0]) : ""} – {weekDates[6] ? formatWeekDate(weekDates[6]) : ""}</span>
+                    <h2 id="team-agenda-title">Agenda da semana</h2>
+                  </div>
+                  <span className="team-count">
+                    {weekDates.reduce((total, date) => total + (weekSchedules[date]?.appointments.filter((item) => item.status === "confirmed" && (staffFilter === "all" || item.barberId === staffFilter)).length ?? 0), 0)} horários
+                  </span>
                 </div>
-                <span className="team-count">{visibleAppointments.filter((item) => item.status === "confirmed").length} horários</span>
-              </div>
+                {weekBusy && <p className="team-empty">Atualizando a semana…</p>}
+                {!weekBusy && (
+                  <div className="team-week-grid">
+                    {weekDates.map((date) => {
+                      const appointments = (weekSchedules[date]?.appointments ?? [])
+                        .filter((appointment) => staffFilter === "all" || appointment.barberId === staffFilter)
+                        .sort((left, right) => left.startsAt.localeCompare(right.startsAt));
+                      return (
+                        <section className={`team-week-day ${date === scheduleDate ? "is-selected" : ""}`} key={date} aria-label={formatDateLabel(date)}>
+                          <button className="team-week-day-heading" type="button" onClick={() => { setScheduleDate(date); setAgendaView("day"); }}>
+                            <span>{formatWeekDate(date)}</span>
+                            <small>{appointments.filter((item) => item.status === "confirmed").length} marcados</small>
+                          </button>
+                          {appointments.length === 0 ? (
+                            <p className="team-week-empty">Livre</p>
+                          ) : (
+                            <div className="team-week-appointments">
+                              {appointments.map((appointment) => (
+                                <article className={`team-week-appointment ${appointment.status === "cancelled" ? "is-cancelled" : ""}`} key={appointment.id}>
+                                  <time>{formatTime(appointment.startsAt)}</time>
+                                  <strong>{appointment.customerName}</strong>
+                                  <span>{appointment.serviceName}</span>
+                                  {staffFilter === "all" && <small>{appointment.barberName}</small>}
+                                  <a href={`tel:${appointment.customerPhone}`}>{appointment.customerPhone}</a>
+                                  {appointment.status === "confirmed" && (
+                                    <button type="button" onClick={() => void cancelAppointment(appointment)} aria-label={`Cancelar horário de ${appointment.customerName}`}>
+                                      Cancelar
+                                    </button>
+                                  )}
+                                </article>
+                              ))}
+                            </div>
+                          )}
+                        </section>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            ) : (
+              <section className="team-card team-agenda-card" aria-labelledby="team-agenda-title">
+                <div className="team-section-heading">
+                  <div>
+                    <span className="eyebrow">{formatDateLabel(scheduleDate)}</span>
+                    <h2 id="team-agenda-title">Agenda do dia</h2>
+                  </div>
+                  <span className="team-count">{visibleAppointments.filter((item) => item.status === "confirmed").length} horários</span>
+                </div>
 
-              {scheduleBusy && <p className="team-empty">Atualizando a agenda…</p>}
-              {!scheduleBusy && visibleAppointments.length === 0 && (
-                <div className="team-empty"><span aria-hidden="true">✳</span><p>Nenhum horário marcado para este dia.</p></div>
-              )}
-              {!scheduleBusy && visibleAppointments.length > 0 && (
-                <div className="team-appointments">
-                  {visibleAppointments.map((appointment) => (
-                    <article className={`team-appointment ${appointment.status === "cancelled" ? "is-cancelled" : ""}`} key={appointment.id}>
-                      <time className="team-appointment-time">{formatTime(appointment.startsAt)}</time>
-                      <div className="team-appointment-main">
-                        <div className="team-appointment-title">
-                          <h3>{appointment.customerName}</h3>
-                          <span className={`team-status ${appointment.status}`}>{appointment.status === "confirmed" ? "Confirmado" : "Cancelado"}</span>
+                {scheduleBusy && <p className="team-empty">Atualizando a agenda…</p>}
+                {!scheduleBusy && visibleAppointments.length === 0 && (
+                  <div className="team-empty"><span aria-hidden="true">✳</span><p>Nenhum horário marcado para este dia.</p></div>
+                )}
+                {!scheduleBusy && visibleAppointments.length > 0 && (
+                  <div className="team-appointments">
+                    {visibleAppointments.map((appointment) => (
+                      <article className={`team-appointment ${appointment.status === "cancelled" ? "is-cancelled" : ""}`} key={appointment.id}>
+                        <time className="team-appointment-time">{formatTime(appointment.startsAt)}</time>
+                        <div className="team-appointment-main">
+                          <div className="team-appointment-title">
+                            <h3>{appointment.customerName}</h3>
+                            <span className={`team-status ${appointment.status}`}>{appointment.status === "confirmed" ? "Confirmado" : "Cancelado"}</span>
+                          </div>
+                          <p>{appointment.serviceName} <span>·</span> {appointment.barberName}</p>
+                          <a href={`tel:${appointment.customerPhone}`} className="team-phone">{appointment.customerPhone}</a>
                         </div>
-                        <p>{appointment.serviceName} <span>·</span> {appointment.barberName}</p>
-                        <a href={`tel:${appointment.customerPhone}`} className="team-phone">{appointment.customerPhone}</a>
-                      </div>
-                      {appointment.status === "confirmed" && (
-                        <button className="team-cancel-button" type="button" onClick={() => void cancelAppointment(appointment)} aria-label={`Cancelar horário de ${appointment.customerName}`}>
-                          Cancelar
-                        </button>
-                      )}
-                    </article>
-                  ))}
-                </div>
-              )}
-            </section>
+                        {appointment.status === "confirmed" && (
+                          <button className="team-cancel-button" type="button" onClick={() => void cancelAppointment(appointment)} aria-label={`Cancelar horário de ${appointment.customerName}`}>
+                            Cancelar
+                          </button>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
 
             <section className="team-card team-hours-card" aria-labelledby="team-hours-title">
               <div className="team-section-heading">
