@@ -1434,9 +1434,13 @@ button:disabled {
   text-decoration: none;
   overflow-wrap: anywhere;
 }
-.team-week-appointment button {
-  justify-self: start;
+.team-week-appointment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
   margin-top: 2px;
+}
+.team-week-appointment button {
   padding: 4px 6px;
   border: 1px solid var(--linha);
   border-radius: 4px;
@@ -1447,6 +1451,11 @@ button:disabled {
 }
 .team-create-booking {
   margin-bottom: 17px;
+}
+.team-booking-edit-summary {
+  margin: -8px 0 13px;
+  color: var(--tinta-2);
+  font-size: 10px;
 }
 .team-new-booking {
   min-height: 36px;
@@ -1805,6 +1814,12 @@ button:disabled {
 .team-cancel-button {
   padding: 3px 0 3px 8px;
   font-size: 9px;
+}
+.team-appointment-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 .team-cancel-button:hover,.team-remove-shift:hover {
   color: var(--erro);
@@ -2195,9 +2210,11 @@ button:disabled {
     gap: 8px;
   }
   .team-cancel-button {
+    padding-left: 0;
+  }
+  .team-appointment-actions {
     grid-column: 2;
     justify-self: start;
-    padding-left: 0;
   }
   .booking-management-copy h2 {
     font-size: 27px;

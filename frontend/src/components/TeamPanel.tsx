@@ -10,6 +10,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getFirebaseAuth, isFirebaseClientConfigured } from "@/lib/firebase-client";
 import TeamBookingForm from "@/components/TeamBookingForm";
+import TeamBookingEditForm from "@/components/TeamBookingEditForm";
 import TeamBlockForm from "@/components/TeamBlockForm";
 
 type TeamRole = "owner" | "manager" | "barber";
@@ -195,6 +196,7 @@ export default function TeamPanel() {
   const [agendaView, setAgendaView] = useState<"day" | "week">("day");
   const [showBookingForm, setShowBookingForm] = useState(false);
   const [showBlockForm, setShowBlockForm] = useState(false);
+  const [editingAppointment, setEditingAppointment] = useState<Appointment | null>(null);
   const [schedule, setSchedule] = useState<SchedulePayload>({ appointments: [], staff: [], blocks: [] });
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [scheduleError, setScheduleError] = useState("");
@@ -375,6 +377,13 @@ export default function TeamPanel() {
     () => schedule.blocks.filter((block) => staffFilter === "all" || block.barberId === null || block.barberId === staffFilter),
     [schedule.blocks, staffFilter],
   );
+
+  function openAppointmentEditor(appointment: Appointment) {
+    setShowBookingForm(false);
+    setShowBlockForm(false);
+    setNotice("");
+    setEditingAppointment(appointment);
+  }
 
   async function signIn() {
     setAuthBusy(true);
@@ -596,10 +605,10 @@ export default function TeamPanel() {
                 </select>
               </label>
             </div>
-            <button className="button button-dark team-new-booking" type="button" onClick={() => setShowBookingForm((current) => !current)}>
+            <button className="button button-dark team-new-booking" type="button" onClick={() => { setEditingAppointment(null); setShowBlockForm(false); setShowBookingForm((current) => !current); }}>
               {showBookingForm ? "Fechar formulário" : "+ Novo agendamento"}
             </button>
-            <button className="team-new-block" type="button" onClick={() => setShowBlockForm((current) => !current)}>
+            <button className="team-new-block" type="button" onClick={() => { setEditingAppointment(null); setShowBookingForm(false); setShowBlockForm((current) => !current); }}>
               {showBlockForm ? "Fechar bloqueio" : "Bloquear período"}
             </button>
           </section>
@@ -628,6 +637,22 @@ export default function TeamPanel() {
                 if (date !== scheduleDate) setScheduleDate(date);
                 else if (agendaView === "week") setWeekRefresh((current) => current + 1);
                 else void loadSchedule(user, date);
+              }}
+            />
+          )}
+          {editingAppointment && user && (
+            <TeamBookingEditForm
+              key={editingAppointment.id}
+              user={user}
+              appointment={editingAppointment}
+              onClose={() => setEditingAppointment(null)}
+              onUpdated={(date) => {
+                setEditingAppointment(null);
+                setNotice("Reserva atualizada na agenda.");
+                const dateChanged = date !== scheduleDate;
+                if (dateChanged) setScheduleDate(date);
+                if (agendaView === "week") setWeekRefresh((current) => current + 1);
+                else if (!dateChanged) void loadSchedule(user, date);
               }}
             />
           )}
@@ -739,9 +764,14 @@ export default function TeamPanel() {
                                   {staffFilter === "all" && <small>{appointment.barberName}</small>}
                                   <a href={`tel:${appointment.customerPhone}`}>{appointment.customerPhone}</a>
                                   {appointment.status === "confirmed" && (
-                                    <button type="button" onClick={() => void cancelAppointment(appointment)} aria-label={`Cancelar horário de ${appointment.customerName}`}>
-                                      Cancelar
-                                    </button>
+                                    <div className="team-week-appointment-actions">
+                                      <button type="button" onClick={() => openAppointmentEditor(appointment)} aria-label={`Editar horário de ${appointment.customerName}`}>
+                                        Editar
+                                      </button>
+                                      <button type="button" onClick={() => void cancelAppointment(appointment)} aria-label={`Cancelar horário de ${appointment.customerName}`}>
+                                        Cancelar
+                                      </button>
+                                    </div>
                                   )}
                                 </article>
                               ))}
@@ -794,9 +824,14 @@ export default function TeamPanel() {
                           <a href={`tel:${appointment.customerPhone}`} className="team-phone">{appointment.customerPhone}</a>
                         </div>
                         {appointment.status === "confirmed" && (
-                          <button className="team-cancel-button" type="button" onClick={() => void cancelAppointment(appointment)} aria-label={`Cancelar horário de ${appointment.customerName}`}>
-                            Cancelar
-                          </button>
+                          <div className="team-appointment-actions">
+                            <button className="team-cancel-button" type="button" onClick={() => openAppointmentEditor(appointment)} aria-label={`Editar horário de ${appointment.customerName}`}>
+                              Editar
+                            </button>
+                            <button className="team-cancel-button" type="button" onClick={() => void cancelAppointment(appointment)} aria-label={`Cancelar horário de ${appointment.customerName}`}>
+                              Cancelar
+                            </button>
+                          </div>
                         )}
                       </article>
                     ))}

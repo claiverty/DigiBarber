@@ -613,6 +613,107 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (request.method === "GET" && requestUrl.pathname === "/api/team/bookings/availability") {
+    if (isRateLimited(address, "team-booking-edit-availability", 60)) {
+      sendJson(response, 429, { error: "Muitas solicitações. Tente novamente em instantes." });
+      return;
+    }
+
+    const bookingId = requestUrl.searchParams.get("bookingId");
+    const bookingDate = requestUrl.searchParams.get("date");
+    if (!uuidPattern.test(bookingId ?? "") || !isCalendarDate(bookingDate)) {
+      sendJson(response, 400, { error: "Escolha uma reserva e uma data válidas." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      const result = await pool.query(
+        "select slot from public.get_demo_team_booking_slots($1, $2::uuid, $3::date)",
+        [member.email, bookingId, bookingDate],
+      );
+      sendJson(response, 200, { slots: result.rows.map((row) => row.slot.slice(0, 5)) });
+    } catch (error) {
+      if (error.code === "22023") {
+        sendJson(response, 400, { error: "Escolha uma data válida para essa reserva." });
+        return;
+      }
+      if (error.code === "P0001" && error.message === "booking_unavailable") {
+        sendJson(response, 409, { error: "Esta reserva não pode mais ser editada." });
+        return;
+      }
+      sendTeamError(response, error, "Não foi possível carregar os horários disponíveis.");
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/team/bookings/update") {
+    if (isRateLimited(address, "team-booking-update", 12)) {
+      sendJson(response, 429, { error: "Muitas alterações em pouco tempo. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      const body = await readJson(request);
+      const bookingId = body?.bookingId;
+      const bookingDate = body?.date;
+      const startTime = body?.time;
+      const customerName = typeof body?.name === "string" ? body.name.trim() : "";
+      const customerPhone = typeof body?.phone === "string" ? body.phone.replace(/\D/g, "") : "";
+      if (
+        !uuidPattern.test(bookingId ?? "")
+        || !isCalendarDate(bookingDate)
+        || !isClockTime(startTime)
+        || customerName.length < 2
+        || customerName.length > 80
+        || /[\u0000-\u001f\u007f]/.test(customerName)
+        || customerPhone.length < 10
+        || customerPhone.length > 13
+      ) {
+        sendJson(response, 400, { error: "Confira os dados do cliente e o horário escolhido." });
+        return;
+      }
+
+      const result = await pool.query(
+        `select booking_id, starts_at, ends_at
+         from public.update_demo_team_booking($1, $2::uuid, $3::date, $4::time, $5, $6)`,
+        [member.email, bookingId, bookingDate, startTime, customerName, customerPhone],
+      );
+      const booking = result.rows[0];
+      if (!booking) {
+        sendJson(response, 409, { error: "Esta reserva não pode mais ser editada." });
+        return;
+      }
+      sendJson(response, 200, {
+        booking: {
+          id: booking.booking_id,
+          startsAt: booking.starts_at,
+          endsAt: booking.ends_at,
+        },
+      });
+    } catch (error) {
+      if (error.status || error.code === "42501") {
+        sendTeamError(response, error, "Não foi possível salvar a reserva.");
+        return;
+      }
+      if (error.code === "22023") {
+        sendJson(response, 400, { error: "Confira os dados do cliente e o horário escolhido." });
+        return;
+      }
+      if (error.code === "P0001" && error.message === "booking_unavailable") {
+        sendJson(response, 409, { error: "Esta reserva não pode mais ser editada." });
+        return;
+      }
+      if (error.code === "P0001" && error.message === "slot_unavailable") {
+        sendJson(response, 409, { error: "Esse horário acabou de ficar indisponível. Escolha outro." });
+        return;
+      }
+      sendJson(response, 503, { error: "Não foi possível salvar a reserva." });
+    }
+    return;
+  }
+
   if (request.method === "POST" && requestUrl.pathname === "/api/team/bookings/create") {
     if (isRateLimited(address, "team-booking-create", 8)) {
       sendJson(response, 429, { error: "Muitas tentativas. Aguarde um minuto e tente novamente." });
