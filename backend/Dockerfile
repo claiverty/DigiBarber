@@ -4,6 +4,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY server.mjs ./
+COPY evolution.mjs ./
 COPY certs/prod-ca-2021.crt ./certs/prod-ca-2021.crt
 
 ENV NODE_ENV=production

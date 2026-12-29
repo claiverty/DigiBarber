@@ -26,6 +26,13 @@ type Appointment = {
   status: "confirmed" | "cancelled";
 };
 type SchedulePayload = { appointments: Appointment[]; staff: StaffMember[] };
+type EvolutionStatus = {
+  provider: "Evolution API";
+  configured: boolean;
+  state: "not_configured" | "not_created" | "disconnected" | "awaiting_qr" | "connected" | "license_required" | "invalid_key" | "unavailable";
+  detail: string;
+  qr: string | null;
+};
 
 const apiBase = (process.env.NEXT_PUBLIC_TEAM_API_URL || process.env.NEXT_PUBLIC_CATALOG_API_URL || "").replace(/\/$/, "");
 const teamAuthReady = process.env.NEXT_PUBLIC_TEAM_AUTH_READY === "true";
@@ -112,6 +119,9 @@ export default function TeamPanel() {
   const [editorShifts, setEditorShifts] = useState<Shift[]>([]);
   const [savingHours, setSavingHours] = useState(false);
   const [notice, setNotice] = useState("");
+  const [evolutionStatus, setEvolutionStatus] = useState<EvolutionStatus | null>(null);
+  const [evolutionBusy, setEvolutionBusy] = useState(false);
+  const [evolutionError, setEvolutionError] = useState("");
 
   useEffect(() => {
     setScheduleDate(todayInSaoPaulo());
@@ -171,6 +181,34 @@ export default function TeamPanel() {
     if (!user || !session || !scheduleDate) return;
     void loadSchedule(user, scheduleDate);
   }, [loadSchedule, scheduleDate, session, user]);
+
+  useEffect(() => {
+    if (!user || session?.role !== "owner") {
+      setEvolutionStatus(null);
+      setEvolutionError("");
+      return;
+    }
+
+    let mounted = true;
+    const refreshEvolutionStatus = async () => {
+      try {
+        const status = await requestTeam<EvolutionStatus>(user, "/api/team/whatsapp");
+        if (mounted) {
+          setEvolutionStatus(status);
+          setEvolutionError("");
+        }
+      } catch (error) {
+        if (mounted) setEvolutionError(getErrorMessage(error, "Não foi possível consultar a Evolution API."));
+      }
+    };
+
+    void refreshEvolutionStatus();
+    const timer = window.setInterval(() => void refreshEvolutionStatus(), 15_000);
+    return () => {
+      mounted = false;
+      window.clearInterval(timer);
+    };
+  }, [session?.role, user]);
 
   const selectedEditorStaff = useMemo(
     () => schedule.staff.find((staff) => staff.id === editorStaffId) ?? null,
@@ -238,6 +276,20 @@ export default function TeamPanel() {
     }
   }
 
+  async function connectEvolution() {
+    if (!user) return;
+    setEvolutionBusy(true);
+    setEvolutionError("");
+    try {
+      const status = await requestTeam<EvolutionStatus>(user, "/api/team/whatsapp/connect", { method: "POST" });
+      setEvolutionStatus(status);
+    } catch (error) {
+      setEvolutionError(getErrorMessage(error, "Não foi possível preparar o QR do WhatsApp."));
+    } finally {
+      setEvolutionBusy(false);
+    }
+  }
+
   function updateShift(weekday: number, index: number, patch: Partial<Shift>) {
     setEditorShifts((current) => {
       const dayShifts = current.filter((shift) => shift.weekday === weekday);
@@ -261,6 +313,19 @@ export default function TeamPanel() {
 
   const canEditAllSchedules = session?.role === "owner" || session?.role === "manager";
   const roleLabel = session?.role === "owner" ? "Proprietário" : session?.role === "manager" ? "Gerência" : "Profissional";
+  const evolutionStateLabel = evolutionStatus?.state === "connected"
+    ? "Conectado"
+    : evolutionStatus?.state === "license_required"
+      ? "Ativação pendente"
+      : evolutionStatus?.state === "unavailable"
+        ? "API indisponível"
+        : evolutionStatus?.state === "invalid_key"
+          ? "Chave inválida"
+          : evolutionStatus?.state === "not_configured"
+            ? "Não configurado"
+            : evolutionStatus?.state === "awaiting_qr"
+              ? "Aguardando QR"
+              : "Desconectado";
 
   return (
     <div className="team-content container">
@@ -340,6 +405,44 @@ export default function TeamPanel() {
 
           {scheduleError && <p className="team-message team-message-error" role="alert">{scheduleError}</p>}
           {notice && <p className="team-message team-message-success" role="status">{notice}</p>}
+
+          {session.role === "owner" && (
+            <section className="team-card team-whatsapp-card" aria-labelledby="team-whatsapp-title">
+              <div className="team-section-heading">
+                <div>
+                  <span className="eyebrow">INTEGRAÇÃO DE MENSAGENS</span>
+                  <h2 id="team-whatsapp-title">WhatsApp pela Evolution API</h2>
+                </div>
+                <span className={`team-status ${evolutionStatus?.state === "connected" ? "confirmed" : "cancelled"}`}>
+                  {evolutionStateLabel}
+                </span>
+              </div>
+              <p className="team-whatsapp-detail" role="status">
+                {evolutionStatus?.detail ?? "Consultando o estado da integração…"}
+              </p>
+              {evolutionError && <p className="team-message team-message-error" role="alert">{evolutionError}</p>}
+              {evolutionStatus?.state === "license_required" && (
+                <p className="team-whatsapp-activation">
+                  A ativação inicial é feita localmente no <a href="http://127.0.0.1:8080/manager/login" target="_blank" rel="noreferrer">Manager da Evolution</a>.
+                </p>
+              )}
+              {evolutionStatus?.qr && (
+                <div className="team-whatsapp-qr">
+                  <img src={evolutionStatus.qr} alt="QR temporário para conectar o WhatsApp do DigiBarber" />
+                  <p>No celular, abra WhatsApp → Dispositivos conectados → Conectar dispositivo. O QR expira em cerca de um minuto.</p>
+                </div>
+              )}
+              <button
+                className="button button-dark team-whatsapp-connect"
+                type="button"
+                onClick={() => void connectEvolution()}
+                disabled={evolutionBusy || evolutionStatus?.state === "connected" || !evolutionStatus?.configured || evolutionStatus?.state === "license_required" || evolutionStatus?.state === "invalid_key" || evolutionStatus?.state === "unavailable"}
+              >
+                {evolutionBusy ? "Preparando QR…" : evolutionStatus?.qr ? "Atualizar QR" : evolutionStatus?.state === "connected" ? "WhatsApp conectado" : "Gerar QR de conexão"}
+              </button>
+              <p className="team-hint">O DigiBarber usa a Evolution API. Esta tela só gerencia a conexão; ela não envia mensagens de teste.</p>
+            </section>
+          )}
 
           <div className="team-dashboard-grid">
             <section className="team-card team-agenda-card" aria-labelledby="team-agenda-title">

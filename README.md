@@ -24,7 +24,7 @@ O GitHub Pages publica uma demonstração estática com dados de exemplo. No des
 - API Node.js e TypeScript para as regras de negócio futuras.
 - Firebase Authentication para os usuários da equipe.
 - Conectores de IA reaproveitados do DigiBusca.
-- API oficial do WhatsApp Business Cloud.
+- Evolution API com sessão de WhatsApp via QR no desenvolvimento local.
 - Docker Compose para desenvolvimento local; hospedagem do backend em produção ainda será escolhida.
 
 O levantamento detalhado está em [`REQUISITOS-MVP.md`](./REQUISITOS-MVP.md).
@@ -64,6 +64,16 @@ docker compose up --build
 
 Abra `http://localhost:3000`. A API fica em `http://127.0.0.1:3004`; para parar os serviços, use `docker compose down`.
 
+## Evolution API local
+
+O Compose também prepara a Evolution API v2.4.0, com PostgreSQL e Redis separados do Supabase. A API e o Manager só aceitam conexões locais em `127.0.0.1:8080`; o banco e o Redis ficam em uma rede Docker interna. O container guarda a configuração da instância e a sessão do WhatsApp, mas não arquiva mensagens, contatos nem conversas.
+
+O painel `/equipe/` mostra a conexão no cartão “WhatsApp pela Evolution API”. Só a conta proprietária pode gerar o QR. No celular, use WhatsApp → Dispositivos conectados → Conectar dispositivo. A tela não envia mensagens de teste.
+
+A versão v2.4.0 exige ativação inicial pelo Manager antes de liberar as rotas. Abra `http://127.0.0.1:8080/manager/login`, use o valor de `EVOLUTION_API_KEY` guardado no `.env` local como chave global e conclua o registro com a Evolution Foundation. Depois, atualize a página da equipe e gere o QR. A chave técnica e a senha do banco ficam no `.env`, ignorado pelo Git. O QR é temporário e só aparece para a sessão autenticada do proprietário.
+
+Este projeto usa a integração `WHATSAPP-BAILEYS` da Evolution API. Ela vincula uma sessão do WhatsApp Web por QR e tem limitações diferentes da WhatsApp Business Cloud API. Para produção, ainda será necessário escolher a hospedagem, planejar disponibilidade contínua e revisar os termos e requisitos aplicáveis ao número conectado.
+
 As migrations em `supabase/migrations/` criam o catálogo, as reservas de teste e a role restrita. A senha da role não fica em migration: defina uma senha forte no SQL Editor do Supabase e guarde a mesma apenas em `DATABASE_URL` dentro do `.env`.
 
 ## Deploy
@@ -82,9 +92,9 @@ Cada push na branch `main` gera o site estático a partir de `frontend/` e publi
 - [x] Consulta, remarcação e cancelamento por link privado de acesso.
 - [x] Escolha de profissional e disponibilidade individual, usando expediente inicial cadastrado no Supabase.
 - [x] Painel de equipe com login Firebase, agenda diária, cancelamento e edição de expediente.
-- [ ] Integração oficial e onboarding dos números do WhatsApp.
+- [ ] Ativar e parear a Evolution API local; ainda não há envio de mensagens.
 - [x] Agendamento persistente de lembrete no banco, ligado à reserva e cancelado ou reagendado junto com ela.
-- [ ] Envio e retentativas de lembrete pelo WhatsApp, após configurar a integração oficial.
+- [ ] Envio e retentativas de confirmação e lembrete pelo WhatsApp, após ativar e parear a integração.
 
 ## Licença
 

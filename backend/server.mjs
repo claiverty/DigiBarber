@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { Pool } from "pg";
+import { connectEvolution, getEvolutionStatus } from "./evolution.mjs";
 
 const host = process.env.HOST ?? "127.0.0.1";
 const port = Number(process.env.PORT ?? 3004);
@@ -258,6 +259,56 @@ const server = createServer(async (request, response) => {
       });
     } catch (error) {
       sendTeamError(response, error, "Não foi possível validar seu acesso.");
+    }
+    return;
+  }
+
+  if (request.method === "GET" && requestUrl.pathname === "/api/team/whatsapp") {
+    if (isRateLimited(address, "team-whatsapp-status", 30)) {
+      sendJson(response, 429, { error: "Muitas consultas. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      if (member.role !== "owner") {
+        sendJson(response, 403, { error: "Somente o proprietário pode configurar o WhatsApp." });
+        return;
+      }
+      sendJson(response, 200, await getEvolutionStatus());
+    } catch (error) {
+      sendTeamError(response, error, "Não foi possível consultar o WhatsApp.");
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/team/whatsapp/connect") {
+    if (isRateLimited(address, "team-whatsapp-connect", 5)) {
+      sendJson(response, 429, { error: "Muitas tentativas. Aguarde um minuto e tente novamente." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      if (member.role !== "owner") {
+        sendJson(response, 403, { error: "Somente o proprietário pode conectar o WhatsApp." });
+        return;
+      }
+      sendJson(response, 200, await connectEvolution());
+    } catch (error) {
+      if (error.code === "license_required") {
+        sendJson(response, 503, { error: "Ative a Evolution API pelo Manager local antes de conectar o WhatsApp." });
+        return;
+      }
+      if (error.code === "invalid_key") {
+        sendJson(response, 503, { error: "A chave da Evolution API não foi aceita. Confira EVOLUTION_API_KEY no .env." });
+        return;
+      }
+      if (error.code === "not_configured") {
+        sendJson(response, 503, { error: "Configure EVOLUTION_URL, EVOLUTION_API_KEY e EVOLUTION_INSTANCE no .env." });
+        return;
+      }
+      sendTeamError(response, error, "Não foi possível preparar a conexão do WhatsApp.");
     }
     return;
   }

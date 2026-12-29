@@ -1318,6 +1318,53 @@ button:disabled {
   align-items: start;
   gap: 17px;
 }
+.team-whatsapp-card {
+  margin-bottom: 17px;
+}
+.team-whatsapp-card .team-section-heading {
+  margin-bottom: 12px;
+}
+.team-whatsapp-detail,.team-whatsapp-activation {
+  margin: 0 0 13px;
+  color: var(--tinta-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.team-whatsapp-activation a {
+  color: var(--tinta);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.team-whatsapp-connect {
+  min-height: 39px;
+  padding-inline: 14px;
+  font-size: 11px;
+}
+.team-whatsapp-connect:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+.team-whatsapp-qr {
+  width: min(250px,100%);
+  margin: 13px 0 15px;
+  padding: 11px;
+  border: 1px solid var(--linha);
+  border-radius: 9px;
+  background: #fff;
+}
+.team-whatsapp-qr img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+.team-whatsapp-qr p {
+  margin: 8px 2px 1px;
+  color: var(--tinta-2);
+  font-size: 10px;
+  line-height: 1.5;
+}
 .team-agenda-card,.team-hours-card {
   min-width: 0;
 }

@@ -82,7 +82,7 @@ Google Calendar pode entrar depois como espelho opcional. Não será a fonte da 
 | API de desenvolvimento | API Node local com `pg` | A API lê o catálogo e pode executar somente funções SQL fechadas para disponibilidade e reserva; não tem escrita direta e o navegador nunca recebe a senha do banco. |
 | Login da equipe | Firebase Authentication | Reaproveita a tecnologia existente; idealmente em projeto Firebase separado do DigiBusca. |
 | IA | Adaptador e provedores já usados no DigiBusca | Não precisamos criar um novo motor de IA; precisamos adicionar ferramentas de agenda e regras determinísticas. |
-| WhatsApp | WhatsApp Business Platform Cloud API, oficial da Meta | Receber mensagens por webhook e responder pelo número comercial da barbearia. |
+| WhatsApp | Evolution API v2 com `WHATSAPP-BAILEYS` no desenvolvimento local | Vincular o WhatsApp do piloto por QR e integrar envio e recebimento com o backend. |
 | Interface visual | Tailwind CSS, se mantivermos a base atual | Reaproveita o fluxo de desenvolvimento do DigiBusca. |
 | Implantação | Em aberto | Escolher a hospedagem de produção após comparar custo, capacidade, backups e operação. O Compose atual é somente para desenvolvimento local. |
 | Tarefas em segundo plano | Fila durável baseada em PostgreSQL | Confirmações, lembretes e tentativas de envio podem sobreviver a reinícios do app. |
@@ -108,7 +108,7 @@ No DigiBusca já existem Next.js/React/TypeScript, API Node, PostgreSQL por `pg`
 Partes a adaptar:
 
 - Adaptador de IA para `listar_servicos`, `consultar_disponibilidade`, `criar_agendamento`, `remarcar`, `cancelar` e `transferir_para_pessoa`.
-- Adaptador oficial do WhatsApp Cloud API e processamento de webhooks.
+- Adaptador da Evolution API e processamento seguro de webhooks.
 - Autenticação da equipe e configuração segura de integrações.
 - Padrões de UI e containerização da plataforma existente, se úteis. A hospedagem de produção do DigiBarber será decidida separadamente.
 
@@ -117,13 +117,14 @@ Não reaproveitar regras de prospecção, leads, cobranças ou dados de clientes
 ## Requisitos de WhatsApp e IA
 
 - No webhook, validar a origem, deduplicar IDs de mensagens e responder rapidamente. Processamento de IA e envio podem seguir em fila com tentativas controladas.
-- Respeitar opt-in. Fora da janela de atendimento de 24 horas, mensagens iniciadas pela empresa exigem template aprovado; lembretes podem ter custo da Meta conforme categoria e país.
-- O lembrete de 1 hora é um trabalho agendado e persistente: deve sobreviver a reinícios, ser enviado no máximo uma vez e usar template utilitário aprovado quando estiver fora da janela de atendimento.
+- Respeitar o consentimento e enviar somente mensagens transacionais relacionadas à reserva. Não fazer campanhas, prospecção ou mensagens em massa.
+- O lembrete de 1 hora é um trabalho agendado e persistente: deve sobreviver a reinícios e ser enviado no máximo uma vez. A integração Baileys não usa templates da Cloud API; a política de mensagens do WhatsApp continua valendo.
 - Mostrar uma rota clara para atendimento humano.
 - Guardar segredos no servidor, nunca no navegador.
 - O assistente serve somente a operação daquela barbearia. Não usar conversas dos clientes para treinar ou melhorar modelos compartilhados.
-- Para oferecer o SaaS publicamente, planejar onboarding oficial dos números das barbearias. A Meta descreve fluxo de Tech Provider, permissões avançadas e Embedded Signup para cadastrar clientes; isso é uma etapa de lançamento, não só uma chamada de API.
-- Como o público inicial é brasileiro, revisar os Termos atuais da Meta para AI Providers e confirmar que os números e o caso de uso permanecem elegíveis antes de publicar.
+- A conexão de desenvolvimento usa a instância `WHATSAPP-BAILEYS` da Evolution API. Cada barbearia precisará de instância isolada, sessão própria, limites e políticas de retenção antes de qualquer lançamento SaaS.
+- Evolution API v2.4.0 exige ativação inicial pelo Manager. A v2.4.0 também coleta telemetria técnica descrita pela Evolution Foundation; essa ativação não deve ser contornada por pin em uma versão antiga.
+- Antes de produção, revisar os termos vigentes da Evolution Foundation e do WhatsApp, a estabilidade da sessão Baileys, a hospedagem contínua e um caminho oficial de contingência, como Cloud API.
 
 ## Segurança e operação
 
@@ -150,9 +151,9 @@ Não reaproveitar regras de prospecção, leads, cobranças ou dados de clientes
 ## Pressupostos e decisões em aberto
 
 - Começar com uma barbearia piloto e estrutura multiempresa desde o início.
-- Cada barbearia conecta seu próprio número comercial; começar com um número de teste da Meta no desenvolvimento.
+- Cada barbearia conecta seu próprio número comercial; começar com um número de teste separado na instância local de desenvolvimento.
 - Não cobrar nem solicitar sinal na primeira versão.
-- Confirmar com o primeiro piloto: confirmação automática ou aprovação do barbeiro; prazo de cancelamento; se haverá um segundo lembrete (por exemplo, 24 horas antes); quais barbeiros atendem quais serviços.
+- Confirmar com o primeiro piloto: confirmação automática ou aprovação do barbeiro; prazo de cancelamento; se haverá um segundo lembrete (por exemplo, 24 horas antes); quais barbeiros atendem quais serviços; qual número será conectado à instância Evolution.
 - Definir a hospedagem de produção depois de comparar provedores, custos, capacidade e operação. A VPS do DigiBusca é apenas uma possibilidade futura, sujeita a medição e decisão; o Compose atual é somente local.
 
 ## Referências oficiais
@@ -160,7 +161,7 @@ Não reaproveitar regras de prospecção, leads, cobranças ou dados de clientes
 - [Prisma Postgres — planos e limites](https://www.prisma.io/pricing?view=full)
 - [Prisma Postgres — conexão com clientes PostgreSQL](https://www.prisma.io/docs/postgres)
 - [Supabase — planos](https://supabase.com/pricing)
+- [Evolution API — Docker](https://github.com/evolution-foundation/docs-evolution/blob/main/v2/en/install/docker.mdx)
+- [Evolution API — ativação v2.4.0 e changelog](https://github.com/evolution-foundation/evolution-api/blob/main/CHANGELOG.md)
+- [Evolution API — licença](https://github.com/evolution-foundation/evolution-api/blob/main/LICENSE)
 - [WhatsApp Business Messaging Policy](https://whatsappbusiness.com/policy/)
-- [WhatsApp Business Solution Terms](https://www.whatsapp.com/legal/business-solution-terms/)
-- [Meta — Tech Providers](https://developers.facebook.com/docs/development/release/tech-providers)
-- [Meta — WhatsApp Business Platform e Embedded Signup](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview/)
