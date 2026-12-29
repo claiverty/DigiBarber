@@ -8,6 +8,8 @@ services:
     command: npm run dev -- --hostname 0.0.0.0 --port 3000
     environment:
       NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Configure NEXT_PUBLIC_SUPABASE_URL in .env}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:?Configure NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in .env}
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
@@ -16,26 +18,6 @@ services:
       - frontend_next:/app/.next
     init: true
 
-  db:
-    image: postgres:17-alpine
-    env_file:
-      - .env
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:?Copie .env.example para .env antes de iniciar}
-      POSTGRES_USER: ${POSTGRES_USER:?Copie .env.example para .env antes de iniciar}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copie .env.example para .env antes de iniciar}
-    ports:
-      - "127.0.0.1:5432:5432"
-    volumes:
-      - digibarber_postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
-
 volumes:
-  digibarber_postgres_data:
   frontend_node_modules:
   frontend_next:

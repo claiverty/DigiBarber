@@ -6,7 +6,7 @@ O DigiBarber está começando como uma prévia de interface. A meta do produto �
 
 ## Prévia publicada
 
-O GitHub Pages publica a interface demonstrativa do projeto. O fluxo em `/demo` usa dados fictícios: ele não grava reservas e não envia mensagens. Banco, login, conexão de WhatsApp e lembretes serão integrados nas próximas etapas.
+O GitHub Pages publica a interface demonstrativa do projeto. No desenvolvimento local, `/demo` lê o catálogo fictício de serviços do Supabase. A reserva continua simulada: nenhum dado pessoal é gravado e nenhuma mensagem é enviada. O site público usa os dados de exemplo incluídos na interface.
 
 ## Escopo do produto
 
@@ -20,7 +20,8 @@ O GitHub Pages publica a interface demonstrativa do projeto. O fluxo em `/demo` 
 ## Tecnologias previstas
 
 - Next.js, React e TypeScript.
-- API Node.js e PostgreSQL.
+- Supabase PostgreSQL para o banco de desenvolvimento.
+- API Node.js e TypeScript para as regras de negócio futuras.
 - Firebase Authentication para os usuários da equipe.
 - Conectores de IA reaproveitados do DigiBusca.
 - API oficial do WhatsApp Business Cloud.
@@ -30,9 +31,10 @@ O levantamento detalhado está em [`REQUISITOS-MVP.md`](./REQUISITOS-MVP.md).
 
 ## Rodar a prévia localmente
 
-Requer Node.js 24.12 ou superior.
+Requer Node.js 24.12 ou superior. Copie o exemplo e substitua os placeholders pela URL do projeto e pela chave publicável em Supabase → Project Settings → API Keys. A chave publicável só tem leitura nas tabelas demonstrativas por causa das políticas RLS.
 
 ```bash
+cp .env.example frontend/.env.local
 npm --prefix frontend ci
 npm --prefix frontend run dev
 ```
@@ -41,18 +43,18 @@ Abra `http://localhost:3000`.
 
 ## Ambiente local com Docker
 
-O Compose inicia o Next.js em modo de desenvolvimento e um PostgreSQL local. A prévia atual continua estática e ainda não se conecta ao banco; o serviço PostgreSQL fica como base local para a API futura. Os dois serviços aceitam conexões do host somente por `127.0.0.1`, e os dados do banco permanecem em um volume nomeado.
+O Compose inicia somente o Next.js em modo de desenvolvimento. Os dados de catálogo vêm do projeto de desenvolvimento no Supabase; não há um banco PostgreSQL local duplicado. Configure o `.env` com a URL e a chave publicável antes de iniciar.
 
 ```bash
 cp .env.example .env
 docker compose up --build
 ```
 
-Abra `http://localhost:3000`. Para parar os serviços, use `docker compose down`. O volume do PostgreSQL permanece entre inicializações.
+Abra `http://localhost:3000`. Para parar o serviço, use `docker compose down`.
 
 ## Deploy
 
-Cada push na branch `main` gera o site estático a partir de `frontend/` e publica a prévia no GitHub Pages. Esse deploy não hospeda o backend nem configura banco de dados ou webhooks do WhatsApp.
+Cada push na branch `main` gera o site estático a partir de `frontend/` e publica a prévia no GitHub Pages. Esse deploy não hospeda o backend nem configura reservas ou webhooks do WhatsApp; a demonstração publicada usa o catálogo de exemplo embutido.
 
 ## Status
 
@@ -60,7 +62,9 @@ Cada push na branch `main` gera o site estático a partir de `frontend/` e publi
 - [x] Fluxo demonstrativo de agendamento.
 - [x] Requisitos do MVP.
 - [x] Publicação automática da prévia pelo GitHub Actions.
-- [ ] Banco e autenticação.
+- [x] Banco Supabase de desenvolvimento com RLS e catálogo de exemplo somente para leitura.
+- [x] Demonstração local conectada ao catálogo do Supabase.
+- [ ] Autenticação da equipe.
 - [ ] Agenda persistente e proteção contra horários duplicados.
 - [ ] Integração oficial e onboarding dos números do WhatsApp.
 - [ ] Lembretes persistentes de uma hora antes.

@@ -2,7 +2,7 @@
 
 **Data:** 29/12/2026
 
-**Status:** proposta inicial para revisar antes da implementação.
+**Status:** base inicial em implementação; Supabase escolhido para o banco de desenvolvimento.
 
 **Escopo:** MVP de agenda online e atendimento por WhatsApp para barbearias.
 
@@ -78,7 +78,8 @@ Google Calendar pode entrar depois como espelho opcional. Não será a fonte da 
 | --- | --- | --- |
 | Interface | Next.js, React e TypeScript | Mesma linguagem e base já usadas no DigiBusca. |
 | API e regras | Node.js e TypeScript | Reaproveita organização de rotas, validações e serviços do DigiBusca. |
-| Banco | PostgreSQL | Mantém transações, consultas de agenda e compatibilidade com `pg`. |
+| Banco de desenvolvimento | Supabase PostgreSQL | Mantém PostgreSQL gerenciado; políticas RLS controlam o acesso ao catálogo demonstrativo. |
+| Acesso de desenvolvimento | Supabase Data API com chave publicável | O navegador só pode ler barbearias e serviços ativos; tabelas de reserva e dados pessoais ainda não existem. |
 | Login da equipe | Firebase Authentication | Reaproveita a tecnologia existente; idealmente em projeto Firebase separado do DigiBusca. |
 | IA | Adaptador e provedores já usados no DigiBusca | Não precisamos criar um novo motor de IA; precisamos adicionar ferramentas de agenda e regras determinísticas. |
 | WhatsApp | WhatsApp Business Platform Cloud API, oficial da Meta | Receber mensagens por webhook e responder pelo número comercial da barbearia. |
@@ -86,15 +87,17 @@ Google Calendar pode entrar depois como espelho opcional. Não será a fonte da 
 | Implantação | Em aberto | Escolher a hospedagem de produção após comparar custo, capacidade, backups e operação. O Compose atual é somente para desenvolvimento local. |
 | Tarefas em segundo plano | Fila durável baseada em PostgreSQL | Confirmações, lembretes e tentativas de envio podem sobreviver a reinícios do app. |
 
-### Opções de banco e hospedagem
+### Banco e hospedagem
 
-**Opção gerenciada a avaliar:** Prisma Postgres Free. É PostgreSQL padrão, funciona com o cliente `pg` e declara não ter cold starts. O Free inclui 2 GB e 200 mil operações SQL mensais. Ao esgotar a cota, novas consultas param até a renovação; o plano também não inclui backups diários. Pode servir para validar o MVP, com limites, custos e backup documentados. Nenhum fornecedor ou plano foi escolhido.
+**Desenvolvimento:** o DigiBarber usa o projeto Supabase `DigiBarber-dev`, na região de São Paulo. A prévia local acessa o catálogo fictício de serviços pela chave publicável e por políticas RLS que permitem somente `SELECT` de barbearias e serviços ativos. Não há chave `service_role`, senha do banco, escrita pública ou dados pessoais no navegador.
 
-**Desenvolvimento local:** o `compose.yaml` inicia um PostgreSQL em container com volume persistente e acesso pelo localhost. A prévia atual não se conecta ao banco; ele fica como base local para a API futura. Esse Compose não configura banco nem hospedagem de produção.
+**Reservas reais:** ainda não são aceitas. Antes de criar reservas, será necessário implementar uma API de servidor, validar autenticação e abuso, limitar permissões por barbearia e proteger conflitos de horário no PostgreSQL.
+
+**Produção:** o banco e a hospedagem de produção seguem em aberto. Antes de guardar dados reais, revisar plano, backups, recuperação, custos e monitoramento do projeto Supabase.
+
+**Desenvolvimento local:** o Compose executa somente o Next.js. O catálogo fica no Supabase, sem um PostgreSQL local duplicado.
 
 **Possibilidade futura de auto-hospedagem:** a VPS do DigiBusca pode ser avaliada se houver interesse em compartilhá-la com o DigiBarber. Não existe VPS própria do DigiBarber, e essa opção não está decidida. Antes de considerar o compartilhamento, será necessário conferir RAM, CPU, disco, backups, custos e impacto nos serviços existentes.
-
-**Supabase Free:** não foi selecionado. Projetos gratuitos podem ter limites de uso e pausa por inatividade; revisar as condições atuais e os custos antes de comparar provedores.
 
 ## Reuso do DigiBusca
 

@@ -656,6 +656,22 @@ button:disabled {
   color: var(--alerta);
   font-size: 9px;
   border-radius: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.catalog-status {
+  flex: 0 0 auto;
+  color: var(--info);
+  font: 600 8px/1 var(--mono);
+  letter-spacing: .06em;
+}
+.catalog-status-connected {
+  color: var(--ok);
+}
+.catalog-status-unavailable {
+  color: var(--erro);
 }
 .booking-layout {
   display: grid;
@@ -1105,6 +1121,11 @@ button:disabled {
   }
   .demo-header {
     height: 68px;
+  }
+  .demo-disclaimer {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
   }
   .booking-layout {
     display: flex;
