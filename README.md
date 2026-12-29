@@ -51,6 +51,8 @@ Abra `http://localhost:3002`. A API exige a senha da role local no `DATABASE_URL
 
 O formulário local cria reservas de teste no Supabase. Cada reserva conectada recebe um link privado para consulta, remarcação ou cancelamento até o horário começar. O token aleatório de 256 bits aparece apenas nesse link; o banco guarda somente seu hash SHA-256. Quem tiver o link consegue gerenciar a reserva, então não o compartilhe. Use dados fictícios até definirmos retenção e privacidade para o produto. O envio pelo WhatsApp permanece desligado.
 
+O painel da equipe fica em `http://localhost:3002/equipe/`. O frontend usa apenas a configuração pública do app Firebase em `frontend/.env.local`; o backend valida o token Firebase com o Admin SDK e Application Default Credentials. Defina `FIREBASE_PROJECT_ID` e `TEAM_OWNER_EMAIL` no `.env` do backend. A primeira sessão Google verificada com esse e-mail cria a associação de proprietário. A migration `20261229200000_team_access_and_schedule.sql` cria as funções e tabelas privadas de equipe; aplique as migrations pelo Supabase antes de tentar entrar.
+
 ## Ambiente local com Docker
 
 O Compose inicia o Next.js e uma API local. A API recebe `DATABASE_URL`; o contêiner do frontend recebe apenas a URL pública da API. Os dois serviços publicam portas somente em `127.0.0.1`. Não há um banco PostgreSQL local duplicado.
@@ -79,8 +81,7 @@ Cada push na branch `main` gera o site estático a partir de `frontend/` e publi
 - [x] Reservas de teste persistidas no Supabase com proteção contra horários sobrepostos.
 - [x] Consulta, remarcação e cancelamento por link privado de acesso.
 - [x] Escolha de profissional e disponibilidade individual, usando expediente inicial cadastrado no Supabase.
-- [ ] Autenticação da equipe.
-- [ ] Edição de equipe e expediente pelo painel de agenda.
+- [ ] Painel de equipe com login Firebase, agenda diária, cancelamento e edição de expediente (código preparado; ativação do provedor e aplicação da migration pendentes).
 - [ ] Integração oficial e onboarding dos números do WhatsApp.
 - [ ] Lembretes persistentes de uma hora antes.
 

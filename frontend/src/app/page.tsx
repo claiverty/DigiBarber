@@ -31,7 +31,14 @@ export default function Home() {
       <header className="site-header container">
         <Brand />
         <nav className="main-nav" aria-label="Navegação principal"><a href="#como-funciona">Como funciona</a><a href="#recursos">Recursos</a></nav>
-        <Link className="button button-dark button-small" href="/demo/">Ver demonstração <span aria-hidden="true">↗</span></Link>
+        <div className="home-header-actions">
+          {process.env.NEXT_PUBLIC_TEAM_API_URL
+            && process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID
+            && process.env.NEXT_PUBLIC_TEAM_AUTH_READY === "true" && (
+            <Link className="button button-small team-header-link" href="/equipe/">Equipe</Link>
+          )}
+          <Link className="button button-dark button-small" href="/demo/">Ver demonstração <span aria-hidden="true">↗</span></Link>
+        </div>
       </header>
 
       <section className="hero container">

@@ -1,6 +1,8 @@
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
 import { Pool } from "pg";
 
 const host = process.env.HOST ?? "127.0.0.1";
@@ -12,6 +14,10 @@ const allowedOrigins = new Set(
     .filter(Boolean),
 );
 const demoSlug = "barbearia-exemplo";
+const firebaseProjectId = process.env.FIREBASE_PROJECT_ID?.trim();
+const firebaseApp = firebaseProjectId
+  ? getApps()[0] ?? initializeApp({ credential: applicationDefault(), projectId: firebaseProjectId })
+  : null;
 const rateWindowMs = 60_000;
 const requestWindows = new Map();
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -94,6 +100,79 @@ function getBookingPayload(row) {
   };
 }
 
+async function verifyTeamIdentity(request) {
+  if (!firebaseApp) {
+    const error = new Error("team_auth_not_configured");
+    error.status = 503;
+    throw error;
+  }
+
+  const authorization = request.headers.authorization ?? "";
+  const match = /^Bearer ([A-Za-z0-9._~-]{80,8192})$/.exec(authorization);
+  if (!match) {
+    const error = new Error("team_auth_required");
+    error.status = 401;
+    throw error;
+  }
+
+  let decodedToken;
+  try {
+    decodedToken = await getAuth(firebaseApp).verifyIdToken(match[1], true);
+  } catch {
+    const error = new Error("team_auth_invalid");
+    error.status = 401;
+    throw error;
+  }
+
+  const email = typeof decodedToken.email === "string" ? decodedToken.email.trim().toLowerCase() : "";
+  if (!email || decodedToken.email_verified !== true) {
+    const error = new Error("team_email_unverified");
+    error.status = 403;
+    throw error;
+  }
+
+  const member = await pool.query(
+    "select role, barber_id from public.get_demo_team_member($1)",
+    [email],
+  );
+
+  if (member.rows[0]) return { email, ...member.rows[0] };
+
+  const bootstrapEmail = process.env.TEAM_OWNER_EMAIL?.trim().toLowerCase();
+  if (bootstrapEmail && email === bootstrapEmail) {
+    await pool.query("select public.claim_demo_team_owner($1)", [email]);
+    const claimedMember = await pool.query(
+      "select role, barber_id from public.get_demo_team_member($1)",
+      [email],
+    );
+    if (claimedMember.rows[0]) return { email, ...claimedMember.rows[0] };
+  }
+
+  const error = new Error("team_access_denied");
+  error.status = 403;
+  throw error;
+}
+
+function sendTeamError(response, error, fallback) {
+  if (error.status === 401) {
+    sendJson(response, 401, { error: "Entre novamente para acessar a equipe." });
+    return;
+  }
+  if (error.status === 403 || error.code === "42501") {
+    sendJson(response, 403, { error: "Este e-mail ainda não tem acesso à equipe." });
+    return;
+  }
+  if (error.status === 503 && error.message === "team_auth_not_configured") {
+    sendJson(response, 503, { error: "A autenticação da equipe ainda não foi configurada no servidor." });
+    return;
+  }
+  if (error.status) {
+    sendJson(response, error.status, { error: fallback });
+    return;
+  }
+  sendJson(response, 503, { error: fallback });
+}
+
 async function readJson(request) {
   if (!request.headers["content-type"]?.toLowerCase().startsWith("application/json")) {
     const error = new Error("unsupported_content_type");
@@ -141,7 +220,7 @@ const server = createServer(async (request, response) => {
     response.setHeader("Access-Control-Allow-Origin", origin);
     response.setHeader("Vary", "Origin");
     response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    response.setHeader("Access-Control-Allow-Headers", "Accept, Content-Type");
+    response.setHeader("Access-Control-Allow-Headers", "Accept, Authorization, Content-Type");
   }
 
   if (request.method === "OPTIONS") {
@@ -163,6 +242,152 @@ const server = createServer(async (request, response) => {
   }
 
   const address = request.socket.remoteAddress ?? "unknown";
+
+  if (request.method === "GET" && requestUrl.pathname === "/api/team/session") {
+    if (isRateLimited(address, "team-session", 30)) {
+      sendJson(response, 429, { error: "Muitas tentativas. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      sendJson(response, 200, {
+        email: member.email,
+        role: member.role,
+        barberId: member.barber_id,
+      });
+    } catch (error) {
+      sendTeamError(response, error, "Não foi possível validar seu acesso.");
+    }
+    return;
+  }
+
+  if (request.method === "GET" && requestUrl.pathname === "/api/team/schedule") {
+    if (isRateLimited(address, "team-schedule", 60)) {
+      sendJson(response, 429, { error: "Muitas solicitações. Tente novamente em instantes." });
+      return;
+    }
+
+    const scheduleDate = requestUrl.searchParams.get("date");
+    if (!isCalendarDate(scheduleDate)) {
+      sendJson(response, 400, { error: "Escolha uma data válida." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      const [appointmentsResult, staffResult] = await Promise.all([
+        pool.query("select * from public.get_demo_team_schedule($1, $2::date)", [member.email, scheduleDate]),
+        pool.query("select * from public.get_demo_team_staff($1)", [member.email]),
+      ]);
+      const staffById = new Map();
+      for (const row of staffResult.rows) {
+        let staff = staffById.get(row.barber_id);
+        if (!staff) {
+          staff = { id: row.barber_id, name: row.barber_name, isActive: row.is_active, shifts: [] };
+          staffById.set(row.barber_id, staff);
+        }
+        if (row.weekday !== null) {
+          staff.shifts.push({
+            weekday: row.weekday,
+            opensAt: row.opens_at.slice(0, 5),
+            closesAt: row.closes_at.slice(0, 5),
+          });
+        }
+      }
+      sendJson(response, 200, {
+        appointments: appointmentsResult.rows.map((row) => ({
+          id: row.booking_id,
+          customerName: row.customer_name,
+          customerPhone: row.customer_phone,
+          serviceName: row.service_name,
+          barberId: row.barber_id,
+          barberName: row.barber_name,
+          startsAt: row.starts_at,
+          endsAt: row.ends_at,
+          status: row.status,
+        })),
+        staff: [...staffById.values()],
+      });
+    } catch (error) {
+      sendTeamError(response, error, "Não foi possível carregar a agenda da equipe.");
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/team/schedules/replace") {
+    if (isRateLimited(address, "team-schedule-update", 20)) {
+      sendJson(response, 429, { error: "Muitas alterações em pouco tempo. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      const body = await readJson(request);
+      if (
+        !uuidPattern.test(body?.barberId ?? "")
+        || !Array.isArray(body?.shifts)
+        || body.shifts.length > 14
+        || body.shifts.some((shift) =>
+          !Number.isInteger(shift?.weekday)
+          || shift.weekday < 1
+          || shift.weekday > 7
+          || !isClockTime(shift?.opensAt)
+          || !isClockTime(shift?.closesAt)
+          || shift.opensAt >= shift.closesAt
+        )
+      ) {
+        sendJson(response, 400, { error: "Confira os horários e tente novamente." });
+        return;
+      }
+
+      await pool.query(
+        "select public.replace_demo_barber_working_hours($1, $2::uuid, $3::jsonb)",
+        [member.email, body.barberId, JSON.stringify(body.shifts)],
+      );
+      sendJson(response, 200, { status: "updated" });
+    } catch (error) {
+      if (error.status || error.code === "42501") {
+        sendTeamError(response, error, "Não foi possível salvar o expediente.");
+        return;
+      }
+      if (error.code === "22023") {
+        sendJson(response, 400, { error: "Os horários se sobrepõem ou não são válidos." });
+        return;
+      }
+      sendJson(response, 503, { error: "Não foi possível salvar o expediente." });
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/team/bookings/cancel") {
+    if (isRateLimited(address, "team-booking-cancel", 12)) {
+      sendJson(response, 429, { error: "Muitas tentativas. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      const body = await readJson(request);
+      if (!uuidPattern.test(body?.bookingId ?? "")) {
+        sendJson(response, 400, { error: "Reserva inválida." });
+        return;
+      }
+
+      const result = await pool.query(
+        "select public.cancel_demo_team_booking($1, $2::uuid) as cancelled",
+        [member.email, body.bookingId],
+      );
+      if (result.rows[0]?.cancelled !== true) {
+        sendJson(response, 409, { error: "Esta reserva não pode mais ser cancelada." });
+        return;
+      }
+      sendJson(response, 200, { status: "cancelled" });
+    } catch (error) {
+      sendTeamError(response, error, "Não foi possível cancelar a reserva.");
+    }
+    return;
+  }
 
   if (request.method === "GET" && requestUrl.pathname === "/api/demo/catalog") {
     if (isRateLimited(address, "catalog", 60)) {
