@@ -477,7 +477,7 @@ button:disabled {
   letter-spacing: .06em;
 }
 .trust-mark {
-  color: var(--acao-texto);
+  color: var(--superficie);
   font-size: 16px;
 }
 .trust-spacer {
