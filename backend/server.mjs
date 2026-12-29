@@ -85,6 +85,12 @@ function isClockTime(value) {
   return typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 }
 
+function isDateTimeInstant(value) {
+  return typeof value === "string"
+    && /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})$/.test(value)
+    && Number.isFinite(Date.parse(value));
+}
+
 function hashManagementToken(token) {
   return createHash("sha256").update(token, "utf8").digest();
 }
@@ -484,9 +490,10 @@ const server = createServer(async (request, response) => {
 
     try {
       const member = await verifyTeamIdentity(request);
-      const [appointmentsResult, staffResult] = await Promise.all([
+      const [appointmentsResult, staffResult, blocksResult] = await Promise.all([
         pool.query("select * from public.get_demo_team_schedule($1, $2::date)", [member.email, scheduleDate]),
         pool.query("select * from public.get_demo_team_staff($1)", [member.email]),
+        pool.query("select * from public.get_demo_team_blocks($1, $2::date)", [member.email, scheduleDate]),
       ]);
       const staffById = new Map();
       for (const row of staffResult.rows) {
@@ -516,6 +523,15 @@ const server = createServer(async (request, response) => {
           status: row.status,
         })),
         staff: [...staffById.values()],
+        blocks: blocksResult.rows.map((row) => ({
+          id: row.block_id,
+          barberId: row.barber_id,
+          barberName: row.barber_name,
+          startsAt: row.starts_at,
+          endsAt: row.ends_at,
+          reason: row.reason,
+          note: row.note,
+        })),
       });
     } catch (error) {
       sendTeamError(response, error, "Não foi possível carregar a agenda da equipe.");
@@ -690,6 +706,96 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (request.method === "POST" && requestUrl.pathname === "/api/team/blocks/create") {
+    if (isRateLimited(address, "team-block-create", 8)) {
+      sendJson(response, 429, { error: "Muitas alterações. Aguarde um minuto e tente novamente." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      const body = await readJson(request);
+      const barberId = body?.barberId;
+      const startsAt = body?.startsAt;
+      const endsAt = body?.endsAt;
+      const reason = body?.reason;
+      const note = typeof body?.note === "string" ? body.note.trim() : "";
+      const allowedReasons = new Set(["time_off", "delay", "meeting", "maintenance", "other"]);
+      if (
+        !(barberId === null || uuidPattern.test(barberId ?? ""))
+        || !isDateTimeInstant(startsAt)
+        || !isDateTimeInstant(endsAt)
+        || !allowedReasons.has(reason)
+        || note.length > 160
+      ) {
+        sendJson(response, 400, { error: "Confira o profissional, o período e o motivo do bloqueio." });
+        return;
+      }
+      if (member.role === "barber" && (barberId === null || member.barber_id !== barberId)) {
+        sendJson(response, 403, { error: "Você só pode bloquear a própria agenda." });
+        return;
+      }
+
+      const result = await pool.query(
+        "select public.create_demo_team_block($1, $2::uuid, $3::timestamptz, $4::timestamptz, $5, $6) as block_id",
+        [member.email, barberId, startsAt, endsAt, reason, note],
+      );
+      const blockId = result.rows[0]?.block_id;
+      if (!blockId) {
+        sendJson(response, 503, { error: "Não foi possível salvar o bloqueio." });
+        return;
+      }
+      sendJson(response, 201, { id: blockId, date: startsAt.slice(0, 10) });
+    } catch (error) {
+      if (error.status || error.code === "42501") {
+        sendTeamError(response, error, "Não foi possível salvar o bloqueio.");
+        return;
+      }
+      if (error.code === "22023") {
+        sendJson(response, 400, { error: "Confira as datas, o profissional e o motivo do bloqueio." });
+        return;
+      }
+      if (error.code === "P0001" && error.message === "block_conflicts_with_booking") {
+        sendJson(response, 409, { error: "Há uma reserva confirmada nesse período. Remarque ou cancele antes de bloquear." });
+        return;
+      }
+      if (error.code === "P0001" && error.message === "block_overlap") {
+        sendJson(response, 409, { error: "Esse período já cruza outro bloqueio." });
+        return;
+      }
+      sendJson(response, 503, { error: "Não foi possível salvar o bloqueio." });
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/team/blocks/delete") {
+    if (isRateLimited(address, "team-block-delete", 12)) {
+      sendJson(response, 429, { error: "Muitas alterações. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      const body = await readJson(request);
+      if (!uuidPattern.test(body?.blockId ?? "")) {
+        sendJson(response, 400, { error: "Bloqueio inválido." });
+        return;
+      }
+      const result = await pool.query(
+        "select public.delete_demo_team_block($1, $2::uuid) as deleted",
+        [member.email, body.blockId],
+      );
+      if (result.rows[0]?.deleted !== true) {
+        sendJson(response, 409, { error: "Este bloqueio não pode mais ser removido." });
+        return;
+      }
+      sendJson(response, 200, { status: "deleted" });
+    } catch (error) {
+      sendTeamError(response, error, "Não foi possível remover o bloqueio.");
+    }
+    return;
+  }
+
   if (request.method === "GET" && requestUrl.pathname === "/api/demo/catalog") {
     if (isRateLimited(address, "catalog", 60)) {
       sendJson(response, 429, { error: "Muitas solicitações. Tente novamente em instantes." });
@@ -760,7 +866,7 @@ const server = createServer(async (request, response) => {
 
     try {
       const result = await pool.query(
-        "select slot from public.get_demo_availability($1::date, $2::uuid, $3::uuid)",
+        "select slot from public.get_demo_availability_with_blocks($1::date, $2::uuid, $3::uuid)",
         [bookingDate, serviceId, barberId],
       );
       sendJson(response, 200, { slots: result.rows.map((row) => row.slot.slice(0, 5)) });

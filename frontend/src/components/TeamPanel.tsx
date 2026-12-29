@@ -10,6 +10,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getFirebaseAuth, isFirebaseClientConfigured } from "@/lib/firebase-client";
 import TeamBookingForm from "@/components/TeamBookingForm";
+import TeamBlockForm from "@/components/TeamBlockForm";
 
 type TeamRole = "owner" | "manager" | "barber";
 type TeamSession = { email: string; role: TeamRole; barberId: string | null };
@@ -26,7 +27,16 @@ type Appointment = {
   endsAt: string;
   status: "confirmed" | "cancelled";
 };
-type SchedulePayload = { appointments: Appointment[]; staff: StaffMember[] };
+type ScheduleBlock = {
+  id: string;
+  barberId: string | null;
+  barberName: string;
+  startsAt: string;
+  endsAt: string;
+  reason: "time_off" | "delay" | "meeting" | "maintenance" | "other";
+  note: string;
+};
+type SchedulePayload = { appointments: Appointment[]; staff: StaffMember[]; blocks: ScheduleBlock[] };
 type NotificationFailure = {
   id: string;
   type: "confirmation" | "reminder";
@@ -58,6 +68,13 @@ const weekdays = [
   { value: 6, label: "Sábado" },
   { value: 7, label: "Domingo" },
 ];
+const blockReasonLabels: Record<ScheduleBlock["reason"], string> = {
+  time_off: "Folga",
+  delay: "Atraso",
+  meeting: "Reunião",
+  maintenance: "Manutenção",
+  other: "Outro motivo",
+};
 
 function todayInSaoPaulo() {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -75,6 +92,15 @@ function formatTime(value: string) {
     timeZone: "America/Sao_Paulo",
     hour: "2-digit",
     minute: "2-digit",
+  }).format(new Date(value));
+}
+
+function formatTimestampDate(value: string) {
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    weekday: "long",
+    day: "2-digit",
+    month: "long",
   }).format(new Date(value));
 }
 
@@ -168,7 +194,8 @@ export default function TeamPanel() {
   const [scheduleDate, setScheduleDate] = useState("");
   const [agendaView, setAgendaView] = useState<"day" | "week">("day");
   const [showBookingForm, setShowBookingForm] = useState(false);
-  const [schedule, setSchedule] = useState<SchedulePayload>({ appointments: [], staff: [] });
+  const [showBlockForm, setShowBlockForm] = useState(false);
+  const [schedule, setSchedule] = useState<SchedulePayload>({ appointments: [], staff: [], blocks: [] });
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [scheduleError, setScheduleError] = useState("");
   const [weekSchedules, setWeekSchedules] = useState<Record<string, SchedulePayload>>({});
@@ -201,7 +228,7 @@ export default function TeamPanel() {
       setUser(nextUser);
       setSession(null);
       setAuthError("");
-      setSchedule({ appointments: [], staff: [] });
+      setSchedule({ appointments: [], staff: [], blocks: [] });
       setAuthReady(true);
       if (!nextUser) return;
 
@@ -344,6 +371,10 @@ export default function TeamPanel() {
     () => schedule.appointments.filter((appointment) => staffFilter === "all" || appointment.barberId === staffFilter),
     [schedule.appointments, staffFilter],
   );
+  const visibleBlocks = useMemo(
+    () => schedule.blocks.filter((block) => staffFilter === "all" || block.barberId === null || block.barberId === staffFilter),
+    [schedule.blocks, staffFilter],
+  );
 
   async function signIn() {
     setAuthBusy(true);
@@ -376,6 +407,24 @@ export default function TeamPanel() {
       else await loadSchedule(user, scheduleDate);
     } catch (error) {
       const message = getErrorMessage(error, "Não foi possível cancelar a reserva.");
+      if (agendaView === "week") setWeekError(message);
+      else setScheduleError(message);
+    }
+  }
+
+  async function deleteScheduleBlock(block: ScheduleBlock) {
+    if (!user || !session) return;
+    if (!window.confirm(`Remover o bloqueio de ${formatTimestampDate(block.startsAt)}?`)) return;
+    try {
+      await requestTeam(user, "/api/team/blocks/delete", {
+        method: "POST",
+        body: JSON.stringify({ blockId: block.id }),
+      });
+      setNotice("Bloqueio removido; os horários voltaram à disponibilidade.");
+      if (agendaView === "week") setWeekRefresh((current) => current + 1);
+      else await loadSchedule(user, scheduleDate);
+    } catch (error) {
+      const message = getErrorMessage(error, "Não foi possível remover o bloqueio.");
       if (agendaView === "week") setWeekError(message);
       else setScheduleError(message);
     }
@@ -550,6 +599,9 @@ export default function TeamPanel() {
             <button className="button button-dark team-new-booking" type="button" onClick={() => setShowBookingForm((current) => !current)}>
               {showBookingForm ? "Fechar formulário" : "+ Novo agendamento"}
             </button>
+            <button className="team-new-block" type="button" onClick={() => setShowBlockForm((current) => !current)}>
+              {showBlockForm ? "Fechar bloqueio" : "Bloquear período"}
+            </button>
           </section>
 
           {showBookingForm && (
@@ -559,6 +611,20 @@ export default function TeamPanel() {
               onClose={() => setShowBookingForm(false)}
               onCreated={(date) => {
                 setNotice("Reserva criada e adicionada à agenda.");
+                if (date !== scheduleDate) setScheduleDate(date);
+                else if (agendaView === "week") setWeekRefresh((current) => current + 1);
+                else void loadSchedule(user, date);
+              }}
+            />
+          )}
+          {showBlockForm && (
+            <TeamBlockForm
+              user={user}
+              session={session}
+              staff={schedule.staff}
+              onClose={() => setShowBlockForm(false)}
+              onCreated={(date) => {
+                setNotice("Bloqueio adicionado à agenda.");
                 if (date !== scheduleDate) setScheduleDate(date);
                 else if (agendaView === "week") setWeekRefresh((current) => current + 1);
                 else void loadSchedule(user, date);
@@ -652,15 +718,18 @@ export default function TeamPanel() {
                       const appointments = (weekSchedules[date]?.appointments ?? [])
                         .filter((appointment) => staffFilter === "all" || appointment.barberId === staffFilter)
                         .sort((left, right) => left.startsAt.localeCompare(right.startsAt));
+                      const blocks = (weekSchedules[date]?.blocks ?? [])
+                        .filter((block) => staffFilter === "all" || block.barberId === null || block.barberId === staffFilter)
+                        .sort((left, right) => left.startsAt.localeCompare(right.startsAt));
                       return (
                         <section className={`team-week-day ${date === scheduleDate ? "is-selected" : ""}`} key={date} aria-label={formatDateLabel(date)}>
                           <button className="team-week-day-heading" type="button" onClick={() => { setScheduleDate(date); setAgendaView("day"); }}>
                             <span>{formatWeekDate(date)}</span>
                             <small>{appointments.filter((item) => item.status === "confirmed").length} marcados</small>
                           </button>
-                          {appointments.length === 0 ? (
+                          {appointments.length === 0 && blocks.length === 0 ? (
                             <p className="team-week-empty">Livre</p>
-                          ) : (
+                          ) : appointments.length > 0 ? (
                             <div className="team-week-appointments">
                               {appointments.map((appointment) => (
                                 <article className={`team-week-appointment ${appointment.status === "cancelled" ? "is-cancelled" : ""}`} key={appointment.id}>
@@ -677,7 +746,20 @@ export default function TeamPanel() {
                                 </article>
                               ))}
                             </div>
-                          )}
+                          ) : null}
+                          {blocks.map((block) => (
+                            <article className="team-week-block" key={block.id}>
+                              <strong>Bloqueado · {blockReasonLabels[block.reason]}</strong>
+                              <span>{formatTime(block.startsAt)}–{formatTime(block.endsAt)}</span>
+                              {staffFilter === "all" && <small>{block.barberName}</small>}
+                              {block.note && <small>{block.note}</small>}
+                              {(session.role !== "barber" || block.barberId === session.barberId) && (
+                                <button type="button" onClick={() => void deleteScheduleBlock(block)} aria-label="Remover bloqueio">
+                                  Remover
+                                </button>
+                              )}
+                            </article>
+                          ))}
                         </section>
                       );
                     })}
@@ -695,7 +777,7 @@ export default function TeamPanel() {
                 </div>
 
                 {scheduleBusy && <p className="team-empty">Atualizando a agenda…</p>}
-                {!scheduleBusy && visibleAppointments.length === 0 && (
+                {!scheduleBusy && visibleAppointments.length === 0 && visibleBlocks.length === 0 && (
                   <div className="team-empty"><span aria-hidden="true">✳</span><p>Nenhum horário marcado para este dia.</p></div>
                 )}
                 {!scheduleBusy && visibleAppointments.length > 0 && (
@@ -714,6 +796,24 @@ export default function TeamPanel() {
                         {appointment.status === "confirmed" && (
                           <button className="team-cancel-button" type="button" onClick={() => void cancelAppointment(appointment)} aria-label={`Cancelar horário de ${appointment.customerName}`}>
                             Cancelar
+                          </button>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                )}
+                {!scheduleBusy && visibleBlocks.length > 0 && (
+                  <div className="team-block-list" aria-label="Períodos bloqueados">
+                    {visibleBlocks.map((block) => (
+                      <article className="team-block-row" key={block.id}>
+                        <div>
+                          <strong>{blockReasonLabels[block.reason]} · {block.barberName}</strong>
+                          <span>{formatTime(block.startsAt)}–{formatTime(block.endsAt)}</span>
+                          {block.note && <small>{block.note}</small>}
+                        </div>
+                        {(session.role !== "barber" || block.barberId === session.barberId) && (
+                          <button className="team-cancel-button" type="button" onClick={() => void deleteScheduleBlock(block)} aria-label="Remover bloqueio">
+                            Remover
                           </button>
                         )}
                       </article>
