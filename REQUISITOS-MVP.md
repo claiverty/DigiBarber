@@ -2,7 +2,7 @@
 
 **Data:** 29/12/2026
 
-**Status:** MVP em implementação; catálogo, reservas, autoatendimento, agenda da equipe e fila durável de confirmações/lembretes estão implementados. O dispatcher fica pausado até o número comercial do piloto ser conectado.
+**Status:** MVP em implementação; catálogo, reservas, autoatendimento, agenda diária/semanal, criação e cancelamento manual e fila durável de confirmações/lembretes estão implementados. O dispatcher fica pausado até o número comercial do piloto ser conectado.
 
 **Escopo:** MVP de agenda online e atendimento por WhatsApp para barbearias.
 

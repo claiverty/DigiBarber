@@ -9,6 +9,7 @@ import {
 } from "firebase/auth";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getFirebaseAuth, isFirebaseClientConfigured } from "@/lib/firebase-client";
+import TeamBookingForm from "@/components/TeamBookingForm";
 
 type TeamRole = "owner" | "manager" | "barber";
 type TeamSession = { email: string; role: TeamRole; barberId: string | null };
@@ -166,6 +167,7 @@ export default function TeamPanel() {
   const [authError, setAuthError] = useState("");
   const [scheduleDate, setScheduleDate] = useState("");
   const [agendaView, setAgendaView] = useState<"day" | "week">("day");
+  const [showBookingForm, setShowBookingForm] = useState(false);
   const [schedule, setSchedule] = useState<SchedulePayload>({ appointments: [], staff: [] });
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [scheduleError, setScheduleError] = useState("");
@@ -545,7 +547,24 @@ export default function TeamPanel() {
                 </select>
               </label>
             </div>
+            <button className="button button-dark team-new-booking" type="button" onClick={() => setShowBookingForm((current) => !current)}>
+              {showBookingForm ? "Fechar formulário" : "+ Novo agendamento"}
+            </button>
           </section>
+
+          {showBookingForm && (
+            <TeamBookingForm
+              user={user}
+              session={session}
+              onClose={() => setShowBookingForm(false)}
+              onCreated={(date) => {
+                setNotice("Reserva criada e adicionada à agenda.");
+                if (date !== scheduleDate) setScheduleDate(date);
+                else if (agendaView === "week") setWeekRefresh((current) => current + 1);
+                else void loadSchedule(user, date);
+              }}
+            />
+          )}
 
           {agendaView === "day" && scheduleError && <p className="team-message team-message-error" role="alert">{scheduleError}</p>}
           {agendaView === "week" && weekError && <p className="team-message team-message-error" role="alert">{weekError}</p>}

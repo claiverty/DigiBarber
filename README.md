@@ -2,7 +2,7 @@
 
 **Agenda inteligente para barbearias: agendamento online e atendimento pelo WhatsApp.**
 
-O DigiBarber está começando como uma prévia de interface. A meta do produto é reunir a agenda da barbearia em um só lugar, para que o cliente consiga marcar pelo site ou conversar com uma IA no WhatsApp.
+O DigiBarber está começando como uma prévia de interface com catálogo, reservas de desenvolvimento e painel de equipe. A meta do produto é reunir a agenda da barbearia em um só lugar, para que o cliente consiga marcar pelo site ou conversar com uma IA no WhatsApp.
 
 ## Prévia publicada
 
@@ -95,7 +95,7 @@ Cada push na branch `main` gera o site estático a partir de `frontend/` e publi
 - [x] Reservas de teste persistidas no Supabase com proteção contra horários sobrepostos.
 - [x] Consulta, remarcação e cancelamento por link privado de acesso.
 - [x] Escolha de profissional e disponibilidade individual, usando expediente inicial cadastrado no Supabase.
-- [x] Painel de equipe com login Firebase, agenda diária, cancelamento e edição de expediente.
+- [x] Painel de equipe com login Firebase, agenda diária e semanal, reservas manuais, cancelamento e edição de expediente.
 - [x] Evolution API local ativa e integrada ao painel; o pareamento do número comercial fica para o piloto.
 - [x] Agendamento persistente de lembrete no banco, ligado à reserva e cancelado ou reagendado junto com ela.
 - [x] Fila durável de confirmações e lembretes, envio pela Evolution, retentativas seguras e reenvio manual por proprietário.

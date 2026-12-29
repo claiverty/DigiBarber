@@ -597,6 +597,99 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (request.method === "POST" && requestUrl.pathname === "/api/team/bookings/create") {
+    if (isRateLimited(address, "team-booking-create", 8)) {
+      sendJson(response, 429, { error: "Muitas tentativas. Aguarde um minuto e tente novamente." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      const body = await readJson(request);
+      const bookingDate = body?.date;
+      const serviceId = body?.serviceId;
+      const barberId = body?.barberId;
+      const startTime = body?.time;
+      const customerName = typeof body?.name === "string" ? body.name.trim() : "";
+      const customerPhone = typeof body?.phone === "string" ? body.phone.replace(/\D/g, "") : "";
+
+      if (
+        !uuidPattern.test(serviceId ?? "")
+        || !uuidPattern.test(barberId ?? "")
+        || !isCalendarDate(bookingDate)
+        || !isClockTime(startTime)
+        || customerName.length < 2
+        || customerName.length > 80
+        || /[\u0000-\u001f\u007f]/.test(customerName)
+        || customerPhone.length < 10
+        || customerPhone.length > 13
+        || body?.whatsappConsent !== true
+        || !uuidPattern.test(body?.idempotencyKey ?? "")
+        || !managementTokenPattern.test(body?.managementToken ?? "")
+      ) {
+        sendJson(response, 400, { error: "Confira os dados, o horário e o consentimento do cliente." });
+        return;
+      }
+
+      if (member.role === "barber" && member.barber_id !== barberId) {
+        sendJson(response, 403, { error: "Você só pode agendar para a própria agenda." });
+        return;
+      }
+
+      const result = await pool.query(
+        `select booking_id, service_id, service_name, barber_id, barber_name, starts_at, ends_at
+         from public.create_demo_booking(
+           $1::uuid, $2::uuid, $3::date, $4::time, $5::text, $6::text,
+           $7::boolean, $8::uuid, $9::bytea
+         )`,
+        [
+          serviceId,
+          barberId,
+          bookingDate,
+          startTime,
+          customerName,
+          customerPhone,
+          true,
+          body.idempotencyKey,
+          hashManagementToken(body.managementToken),
+        ],
+      );
+      const booking = result.rows[0];
+      if (!booking) {
+        sendJson(response, 503, { error: "Não foi possível confirmar o horário." });
+        return;
+      }
+
+      sendJson(response, 201, {
+        booking: {
+          id: booking.booking_id,
+          serviceId: booking.service_id,
+          serviceName: booking.service_name,
+          barberId: booking.barber_id,
+          barberName: booking.barber_name,
+          startsAt: booking.starts_at,
+          endsAt: booking.ends_at,
+          managementToken: body.managementToken,
+        },
+      });
+    } catch (error) {
+      if (error.status || error.code === "42501") {
+        sendTeamError(response, error, "Não foi possível confirmar o horário.");
+        return;
+      }
+      if (error.code === "22023") {
+        sendJson(response, 400, { error: "Confira serviço, profissional, horário e dados informados." });
+        return;
+      }
+      if (error.code === "P0001" && error.message === "slot_unavailable") {
+        sendJson(response, 409, { error: "Esse horário acabou de ficar indisponível. Escolha outro." });
+        return;
+      }
+      sendJson(response, 503, { error: "Não foi possível confirmar o horário." });
+    }
+    return;
+  }
+
   if (request.method === "GET" && requestUrl.pathname === "/api/demo/catalog") {
     if (isRateLimited(address, "catalog", 60)) {
       sendJson(response, 429, { error: "Muitas solicitações. Tente novamente em instantes." });
