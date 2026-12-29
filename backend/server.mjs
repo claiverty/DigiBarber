@@ -12,8 +12,8 @@ const allowedOrigins = new Set(
 );
 const demoSlug = "barbearia-exemplo";
 const rateWindowMs = 60_000;
-const rateLimit = 60;
 const requestWindows = new Map();
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const supabaseRootCertificate = readFileSync(
   new URL("./certs/prod-ca-2021.crt", import.meta.url),
   "utf8",
@@ -51,17 +51,59 @@ function sendJson(response, status, value) {
   response.end(JSON.stringify(value));
 }
 
-function isRateLimited(address) {
+function isRateLimited(address, namespace, limit) {
   const now = Date.now();
-  const current = requestWindows.get(address);
+  const key = `${namespace}:${address}`;
+  const current = requestWindows.get(key);
 
   if (!current || now - current.startedAt >= rateWindowMs) {
-    requestWindows.set(address, { startedAt: now, count: 1 });
+    requestWindows.set(key, { startedAt: now, count: 1 });
     return false;
   }
 
   current.count += 1;
-  return current.count > rateLimit;
+  return current.count > limit;
+}
+
+function isCalendarDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+async function readJson(request) {
+  if (!request.headers["content-type"]?.toLowerCase().startsWith("application/json")) {
+    const error = new Error("unsupported_content_type");
+    error.status = 415;
+    throw error;
+  }
+
+  const contentLength = Number(request.headers["content-length"] ?? 0);
+  if (contentLength > 4_096) {
+    const error = new Error("payload_too_large");
+    error.status = 413;
+    throw error;
+  }
+
+  const chunks = [];
+  let totalBytes = 0;
+  for await (const chunk of request) {
+    totalBytes += chunk.length;
+    if (totalBytes > 4_096) {
+      const error = new Error("payload_too_large");
+      error.status = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    const error = new Error("invalid_json");
+    error.status = 400;
+    throw error;
+  }
 }
 
 const server = createServer(async (request, response) => {
@@ -75,7 +117,7 @@ const server = createServer(async (request, response) => {
     }
     response.setHeader("Access-Control-Allow-Origin", origin);
     response.setHeader("Vary", "Origin");
-    response.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+    response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     response.setHeader("Access-Control-Allow-Headers", "Accept, Content-Type");
   }
 
@@ -97,57 +139,158 @@ const server = createServer(async (request, response) => {
     return;
   }
 
-  if (request.method !== "GET" || requestUrl.pathname !== "/api/demo/catalog") {
-    sendJson(response, 404, { error: "Rota não encontrada." });
-    return;
-  }
-
   const address = request.socket.remoteAddress ?? "unknown";
-  if (isRateLimited(address)) {
-    sendJson(response, 429, { error: "Muitas solicitações. Tente novamente em instantes." });
-    return;
-  }
 
-  try {
-    const shopResult = await pool.query(
-      `select id, city, neighborhood
-       from public.barbershops
-       where slug = $1 and is_active = true
-       limit 1`,
-      [demoSlug],
-    );
-    const shop = shopResult.rows[0];
-
-    if (!shop) {
-      sendJson(response, 404, { error: "Catálogo não disponível." });
+  if (request.method === "GET" && requestUrl.pathname === "/api/demo/catalog") {
+    if (isRateLimited(address, "catalog", 60)) {
+      sendJson(response, 429, { error: "Muitas solicitações. Tente novamente em instantes." });
       return;
     }
 
-    const serviceResult = await pool.query(
-      `select name, duration_minutes, price_cents
-       from public.services
-       where barbershop_id = $1 and is_active = true
-       order by sort_order`,
-      [shop.id],
-    );
+    try {
+      const shopResult = await pool.query(
+        `select id, city, neighborhood
+         from public.barbershops
+         where slug = $1 and is_active = true
+         limit 1`,
+        [demoSlug],
+      );
+      const shop = shopResult.rows[0];
 
-    sendJson(response, 200, {
-      shop: {
-        city: shop.city,
-        neighborhood: shop.neighborhood,
-      },
-      services: serviceResult.rows,
-    });
-  } catch {
-    sendJson(response, 503, { error: "Não foi possível carregar o catálogo." });
+      if (!shop) {
+        sendJson(response, 404, { error: "Catálogo não disponível." });
+        return;
+      }
+
+      const serviceResult = await pool.query(
+        `select id, name, duration_minutes, price_cents
+         from public.services
+         where barbershop_id = $1 and is_active = true
+         order by sort_order`,
+        [shop.id],
+      );
+
+      sendJson(response, 200, {
+        shop: {
+          city: shop.city,
+          neighborhood: shop.neighborhood,
+        },
+        services: serviceResult.rows,
+      });
+    } catch {
+      sendJson(response, 503, { error: "Não foi possível carregar o catálogo." });
+    }
+    return;
   }
+
+  if (request.method === "GET" && requestUrl.pathname === "/api/demo/availability") {
+    if (isRateLimited(address, "availability", 60)) {
+      sendJson(response, 429, { error: "Muitas solicitações. Tente novamente em instantes." });
+      return;
+    }
+
+    const bookingDate = requestUrl.searchParams.get("date");
+    const serviceId = requestUrl.searchParams.get("serviceId");
+    if (!isCalendarDate(bookingDate) || !uuidPattern.test(serviceId ?? "")) {
+      sendJson(response, 400, { error: "Data ou serviço inválido." });
+      return;
+    }
+
+    try {
+      const result = await pool.query(
+        "select slot from public.get_demo_availability($1::date, $2::uuid)",
+        [bookingDate, serviceId],
+      );
+      sendJson(response, 200, { slots: result.rows.map((row) => row.slot.slice(0, 5)) });
+    } catch {
+      sendJson(response, 503, { error: "Não foi possível consultar os horários." });
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/demo/bookings") {
+    if (isRateLimited(address, "bookings", 5)) {
+      sendJson(response, 429, { error: "Muitas tentativas. Aguarde um minuto e tente novamente." });
+      return;
+    }
+
+    try {
+      const body = await readJson(request);
+      const bookingDate = body?.date;
+      const serviceId = body?.serviceId;
+      const startTime = body?.time;
+      const customerName = typeof body?.name === "string" ? body.name.trim() : "";
+      const customerPhone = typeof body?.phone === "string" ? body.phone.replace(/\D/g, "") : "";
+      const idempotencyKey = body?.idempotencyKey;
+
+      if (
+        !uuidPattern.test(serviceId ?? "")
+        || !isCalendarDate(bookingDate)
+        || typeof startTime !== "string"
+        || !/^\d{2}:\d{2}$/.test(startTime)
+        || customerName.length < 2
+        || customerName.length > 80
+        || /[\u0000-\u001f\u007f]/.test(customerName)
+        || customerPhone.length < 10
+        || customerPhone.length > 13
+        || body?.whatsappConsent !== true
+        || !uuidPattern.test(idempotencyKey ?? "")
+      ) {
+        sendJson(response, 400, { error: "Confira os dados e o consentimento para continuar." });
+        return;
+      }
+
+      const result = await pool.query(
+        `select booking_id, service_name, starts_at, ends_at
+         from public.create_demo_booking(
+           $1::uuid, $2::date, $3::time, $4::text, $5::text, $6::boolean, $7::uuid
+         )`,
+        [serviceId, bookingDate, startTime, customerName, customerPhone, true, idempotencyKey],
+      );
+      const booking = result.rows[0];
+      if (!booking) {
+        sendJson(response, 503, { error: "Não foi possível confirmar o horário." });
+        return;
+      }
+
+      sendJson(response, 201, {
+        booking: {
+          id: booking.booking_id,
+          serviceName: booking.service_name,
+          startsAt: booking.starts_at,
+          endsAt: booking.ends_at,
+        },
+      });
+    } catch (error) {
+      if (error.status) {
+        sendJson(response, error.status, { error: "Confira os dados enviados." });
+        return;
+      }
+      if (error.code === "22023") {
+        sendJson(response, 400, { error: "Confira o serviço, horário e dados informados." });
+        return;
+      }
+      if (error.code === "P0001" && error.message === "slot_unavailable") {
+        sendJson(response, 409, { error: "Esse horário acabou de ficar indisponível. Escolha outro." });
+        return;
+      }
+      sendJson(response, 503, { error: "Não foi possível confirmar o horário." });
+    }
+    return;
+  }
+
+  sendJson(response, 404, { error: "Rota não encontrada." });
 });
 
 server.listen(port, host, () => {
   console.log(`DigiBarber local API listening on ${host}:${port}`);
 });
 
+let isShuttingDown = false;
+
 async function shutdown() {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
   server.close();
   await pool.end();
 }

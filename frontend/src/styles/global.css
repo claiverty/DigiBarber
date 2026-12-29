@@ -838,6 +838,15 @@ button:disabled {
   background: var(--rebaixo);
   color: var(--tinta);
 }
+.booking-inline-message {
+  margin: 10px 0 0;
+  color: var(--tinta-3);
+  font-size: 9px;
+  line-height: 1.5;
+}
+.booking-inline-message[role=alert] {
+  color: var(--erro, #a13f35);
+}
 .customer-fields {
   display: grid;
   grid-template-columns: 1fr 1fr;
