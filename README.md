@@ -24,7 +24,7 @@ O GitHub Pages publica a interface demonstrativa do projeto. O fluxo em `/demo` 
 - Firebase Authentication para os usuários da equipe.
 - Conectores de IA reaproveitados do DigiBusca.
 - API oficial do WhatsApp Business Cloud.
-- Docker para a implantação do backend.
+- Docker Compose para desenvolvimento local; hospedagem do backend em produção ainda será escolhida.
 
 O levantamento detalhado está em [`REQUISITOS-MVP.md`](./REQUISITOS-MVP.md).
 
@@ -33,15 +33,26 @@ O levantamento detalhado está em [`REQUISITOS-MVP.md`](./REQUISITOS-MVP.md).
 Requer Node.js 24.12 ou superior.
 
 ```bash
-npm ci
-npm run dev
+npm --prefix frontend ci
+npm --prefix frontend run dev
 ```
 
 Abra `http://localhost:3000`.
 
+## Ambiente local com Docker
+
+O Compose inicia o Next.js em modo de desenvolvimento e um PostgreSQL local. A prévia atual continua estática e ainda não se conecta ao banco; o serviço PostgreSQL fica como base local para a API futura. Os dois serviços aceitam conexões do host somente por `127.0.0.1`, e os dados do banco permanecem em um volume nomeado.
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+Abra `http://localhost:3000`. Para parar os serviços, use `docker compose down`. O volume do PostgreSQL permanece entre inicializações.
+
 ## Deploy
 
-Cada push na branch `main` gera o site estático e publica a prévia no GitHub Pages. Esse deploy não hospeda o backend nem configura banco de dados ou webhooks do WhatsApp.
+Cada push na branch `main` gera o site estático a partir de `frontend/` e publica a prévia no GitHub Pages. Esse deploy não hospeda o backend nem configura banco de dados ou webhooks do WhatsApp.
 
 ## Status
 

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import Brand from "@/components/Brand";
 
 const services = [
   { name: "Corte tradicional", duration: "30 min", price: "R$ 45" },
@@ -25,15 +26,15 @@ export default function DemoPage() {
 
   return (
     <main className="demo-page">
-      <header className="demo-header container"><Link href="/" className="demo-back">← Voltar</Link><Link href="/" className="brand"><span className="brand-mark" aria-hidden="true"><span>✳</span></span><span>Digi<span className="brand-light">Barber</span></span></Link><span className="demo-header-note">DEMONSTRAÇÃO</span></header>
+      <header className="demo-header container"><Link href="/" className="demo-back">← Voltar</Link><Brand /><span className="demo-header-note">DEMONSTRAÇÃO</span></header>
       <div className="demo-disclaimer container">Prévia interativa · nenhuma reserva real será criada</div>
       <section className="booking-layout container">
         <div className="booking-copy"><span className="eyebrow">BARBEARIA EXEMPLO · BRASÍLIA</span><h1>Um bom corte<br />começa com<br /><em>um bom horário.</em></h1><p>Escolha o serviço e encontre um horário que encaixe no seu dia. Na versão completa, você também pode marcar pelo WhatsApp.</p><div className="shop-details"><span>⌖ Asa Norte, Brasília</span><span>◷ Ter–Sáb · 09h às 19h</span></div></div>
         <form className="booking-card" onSubmit={confirmDemo}>
           {!confirmed ? <>
             <div className="booking-card-head"><div><span className="eyebrow">AGENDAMENTO ONLINE</span><h2>Escolha seu horário</h2></div><span className="step-count">01 <i>/</i> 03</span></div>
-            <fieldset className="booking-field"><legend>1. Qual serviço?</legend><div className="service-options">{services.map((item) => <button className={`service-option ${service === item.name ? "selected" : ""}`} type="button" onClick={() => setService(item.name)} key={item.name}><span className="service-radio">{service === item.name ? "●" : "○"}</span><span className="service-info"><b>{item.name}</b><small>{item.duration}</small></span><strong>{item.price}</strong></button>)}</div></fieldset>
-            <fieldset className="booking-field"><legend>2. Quando é melhor?</legend><div className="day-options">{["Hoje", "Amanhã", "Sexta, 2"].map((item) => <button type="button" className={`day-option ${day === item ? "selected" : ""}`} onClick={() => { setDay(item); setTime(null); }} key={item}><span>{item}</span><small>{item === "Hoje" ? "29 dez" : item === "Amanhã" ? "30 dez" : "02 jan"}</small></button>)}</div><div className="time-options">{times.map((item) => <button type="button" className={`time-option ${time === item ? "selected" : ""}`} onClick={() => setTime(item)} key={item}>{item}</button>)}</div></fieldset>
+            <fieldset className="booking-field"><legend>1. Qual serviço?</legend><div className="service-options">{services.map((item) => <button className={`service-option ${service === item.name ? "selected" : ""}`} type="button" aria-pressed={service === item.name} onClick={() => setService(item.name)} key={item.name}><span className="service-radio">{service === item.name ? "●" : "○"}</span><span className="service-info"><b>{item.name}</b><small>{item.duration}</small></span><strong>{item.price}</strong></button>)}</div></fieldset>
+            <fieldset className="booking-field"><legend>2. Quando é melhor?</legend><div className="day-options">{["Hoje", "Amanhã", "Sexta, 2"].map((item) => <button type="button" className={`day-option ${day === item ? "selected" : ""}`} aria-pressed={day === item} onClick={() => { setDay(item); setTime(null); }} key={item}><span>{item}</span><small>{item === "Hoje" ? "29 dez" : item === "Amanhã" ? "30 dez" : "02 jan"}</small></button>)}</div><div className="time-options">{times.map((item) => <button type="button" className={`time-option ${time === item ? "selected" : ""}`} aria-pressed={time === item} onClick={() => setTime(item)} key={item}>{item}</button>)}</div></fieldset>
             <fieldset className="booking-field customer-fields"><legend>3. Seus dados</legend><label>Seu nome<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Como podemos te chamar?" required /></label><label>WhatsApp<input value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="(61) 99999-9999" inputMode="tel" required /></label><label className="consent"><input type="checkbox" required /><span>Quero receber a confirmação e o lembrete do horário pelo WhatsApp.</span></label></fieldset>
             <button className="button button-dark booking-submit" disabled={!time}>Confirmar horário <span aria-hidden="true">↗</span></button>
             <p className="booking-privacy">Ao continuar, você concorda com o uso dos seus dados para este agendamento.</p>

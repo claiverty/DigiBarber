@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Brand from "@/components/Brand";
 
 const agenda = [
   { hour: "09:30", name: "Rafael M.", service: "Corte tradicional", barber: "com Lucas", state: "Confirmado" },
@@ -6,18 +7,9 @@ const agenda = [
   { hour: "10:30", name: "Horário livre", service: "30 minutos disponíveis", barber: "", state: "Livre" },
 ];
 
-function Brand() {
-  return (
-    <Link href="/" className="brand" aria-label="DigiBarber, início">
-      <span className="brand-mark" aria-hidden="true"><span>✳</span></span>
-      <span>Digi<span className="brand-light">Barber</span></span>
-    </Link>
-  );
-}
-
 function AgendaPreview() {
   return (
-    <div className="agenda-window" aria-label="Prévia da agenda">
+    <div className="agenda-window" role="img" aria-label="Prévia ilustrativa da agenda">
       <div className="window-topline"><span className="window-dots"><i /><i /><i /></span><span>agenda.digibarber.app</span><span className="live-tag"><b /> EXEMPLO</span></div>
       <div className="agenda-body">
         <div className="agenda-heading"><div><span className="eyebrow">QUARTA-FEIRA, 29 DEZ</span><h2>Bom dia, Lucas</h2></div><span className="avatar">LC</span></div>

@@ -1,0 +1,71 @@
+:root {
+  color-scheme: light;
+  --fundo: #f7f7f7;
+  --superficie: #ffffff;
+  --rebaixo: #f0f0f0;
+  --tinta: #111111;
+  --tinta-2: #3d3d3d;
+  --tinta-3: #707070;
+  --linha: #e4e4e4;
+  --linha-forte: #c9c9c9;
+  --acao: #111111;
+  --acao-hover: #222222;
+  --acao-texto: #ffffff;
+  --foco: #111111;
+  --ok: #067647;
+  --ok-suave: #ecfdf3;
+  --ok-borda: #abefc6;
+  --alerta: #b54708;
+  --alerta-suave: #fffaeb;
+  --alerta-borda: #fedf89;
+  --erro: #b42318;
+  --erro-suave: #fef3f2;
+  --erro-borda: #fecdca;
+  --info: #475467;
+  --info-suave: #f2f4f7;
+  --linha-alfa: rgba(17, 17, 17, 0.12);
+  --linha-alfa-suave: rgba(17, 17, 17, 0.08);
+  --sombra-card: 0 24px 64px rgba(17, 17, 17, 0.12);
+  --sombra-float: 0 12px 24px rgba(17, 17, 17, 0.08);
+  --sombra-baixa: 0 3px 13px rgba(17, 17, 17, 0.14);
+  --sombra-suave: 0 12px 40px rgba(17, 17, 17, 0.04);
+  --sans: "Instrument Sans", Arial, sans-serif;
+  --display: "Bricolage Grotesque", "Instrument Sans", Arial, sans-serif;
+  --serif: "Bricolage Grotesque", "Instrument Sans", Arial, sans-serif;
+  --mono: "IBM Plex Mono", monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --fundo: #101010;
+    --superficie: #181818;
+    --rebaixo: #222222;
+    --tinta: #f3f3f3;
+    --tinta-2: #c5c5c5;
+    --tinta-3: #a0a0a0;
+    --linha: #303030;
+    --linha-forte: #444444;
+    --acao: #f3f3f3;
+    --acao-hover: #ffffff;
+    --acao-texto: #101010;
+    --foco: #ffffff;
+    --ok: #6ce9a6;
+    --ok-suave: #102a20;
+    --ok-borda: #1a5c3a;
+    --alerta: #fedf89;
+    --alerta-suave: #2b2111;
+    --alerta-borda: #593b0a;
+    --erro: #ffb4ab;
+    --erro-suave: #301413;
+    --erro-borda: #6c1c16;
+    --info: #c5c5c5;
+    --info-suave: #222222;
+    --linha-alfa: rgba(255, 255, 255, 0.14);
+    --linha-alfa-suave: rgba(255, 255, 255, 0.08);
+    --sombra-card: 0 24px 64px rgba(0, 0, 0, 0.38);
+    --sombra-float: 0 12px 24px rgba(0, 0, 0, 0.28);
+    --sombra-baixa: 0 3px 13px rgba(0, 0, 0, 0.32);
+    --sombra-suave: 0 12px 40px rgba(0, 0, 0, 0.2);
+  }
+}

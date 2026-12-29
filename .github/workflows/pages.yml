@@ -25,14 +25,17 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - name: Instalar dependências
         run: npm ci
+        working-directory: frontend
       - name: Gerar site estático
         run: npm run build
+        working-directory: frontend
       - name: Guardar site
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
-          path: out
+          path: frontend/out
 
   deploy:
     environment:

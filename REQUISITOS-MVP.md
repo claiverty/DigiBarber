@@ -83,16 +83,18 @@ Google Calendar pode entrar depois como espelho opcional. Não será a fonte da 
 | IA | Adaptador e provedores já usados no DigiBusca | Não precisamos criar um novo motor de IA; precisamos adicionar ferramentas de agenda e regras determinísticas. |
 | WhatsApp | WhatsApp Business Platform Cloud API, oficial da Meta | Receber mensagens por webhook e responder pelo número comercial da barbearia. |
 | Interface visual | Tailwind CSS, se mantivermos a base atual | Reaproveita o fluxo de desenvolvimento do DigiBusca. |
-| Implantação | Docker na VPS já usada pelo DigiBusca, se houver capacidade | Evita contratar outra hospedagem no piloto e mantém o app acordado. |
+| Implantação | Em aberto | Escolher a hospedagem de produção após comparar custo, capacidade, backups e operação. O Compose atual é somente para desenvolvimento local. |
 | Tarefas em segundo plano | Fila durável baseada em PostgreSQL | Confirmações, lembretes e tentativas de envio podem sobreviver a reinícios do app. |
 
-### Decisão de banco para o MVP
+### Opções de banco e hospedagem
 
-**Opção gerenciada recomendada:** Prisma Postgres Free. É PostgreSQL padrão, funciona com o cliente `pg` e declara não ter cold starts. O Free inclui 2 GB e 200 mil operações SQL mensais. Ao esgotar a cota, novas consultas param até a renovação; o plano também não inclui backups diários. Serve para validar o MVP, com limite e backup documentados.
+**Opção gerenciada a avaliar:** Prisma Postgres Free. É PostgreSQL padrão, funciona com o cliente `pg` e declara não ter cold starts. O Free inclui 2 GB e 200 mil operações SQL mensais. Ao esgotar a cota, novas consultas param até a renovação; o plano também não inclui backups diários. Pode servir para validar o MVP, com limites, custos e backup documentados. Nenhum fornecedor ou plano foi escolhido.
 
-**Opção sem custo incremental de fornecedor:** instalar PostgreSQL em um container separado na VPS do DigiBusca. Isso não acrescenta cobrança de banco se a VPS já estiver paga e tiver capacidade. Antes de escolher, é necessário conferir RAM, CPU, disco, backups e efeito de compartilhar a máquina. O `docker-compose.yml` atual já limita vários serviços e não permite concluir, sem olhar métricas da VPS, que há folga.
+**Desenvolvimento local:** o `compose.yaml` inicia um PostgreSQL em container com volume persistente e acesso pelo localhost. A prévia atual não se conecta ao banco; ele fica como base local para a API futura. Esse Compose não configura banco nem hospedagem de produção.
 
-**Supabase Free não é a base proposta:** projeto gratuito pode pausar após uma semana sem atividade. Criar outro login não muda essa característica e não será tratado como forma de contornar cotas.
+**Possibilidade futura de auto-hospedagem:** a VPS do DigiBusca pode ser avaliada se houver interesse em compartilhá-la com o DigiBarber. Não existe VPS própria do DigiBarber, e essa opção não está decidida. Antes de considerar o compartilhamento, será necessário conferir RAM, CPU, disco, backups, custos e impacto nos serviços existentes.
+
+**Supabase Free:** não foi selecionado. Projetos gratuitos podem ter limites de uso e pausa por inatividade; revisar as condições atuais e os custos antes de comparar provedores.
 
 ## Reuso do DigiBusca
 
@@ -103,7 +105,7 @@ Partes a adaptar:
 - Adaptador de IA para `listar_servicos`, `consultar_disponibilidade`, `criar_agendamento`, `remarcar`, `cancelar` e `transferir_para_pessoa`.
 - Adaptador oficial do WhatsApp Cloud API e processamento de webhooks.
 - Autenticação da equipe e configuração segura de integrações.
-- UI responsiva e implantação Docker já usadas na plataforma existente.
+- Padrões de UI e containerização da plataforma existente, se úteis. A hospedagem de produção do DigiBarber será decidida separadamente.
 
 Não reaproveitar regras de prospecção, leads, cobranças ou dados de clientes do DigiBusca no domínio da barbearia.
 
@@ -125,7 +127,7 @@ Não reaproveitar regras de prospecção, leads, cobranças ou dados de clientes
 - Aplicar validação de entrada, limite de tentativas, proteção de webhook e logs sem tokens ou conteúdo sensível desnecessário.
 - Persistir eventos de reserva para permitir auditoria e evitar duplicação quando webhooks forem reenviados.
 - Definir política de retenção e exclusão de dados, aviso de privacidade e acesso aos dados do cliente.
-- Ter backup e ensaio de restauração antes de considerar reservas reais críticas. No Prisma Free, planejar exportação periódica; na VPS, configurar backup fora do volume principal.
+- Ter backup e ensaio de restauração antes de considerar reservas reais críticas. Em banco gerenciado, planejar exportação periódica; em auto-hospedagem futura, configurar backup fora do volume principal do servidor escolhido.
 - Controlar consumo de IA por barbearia. Reutilizar uma chave existente ainda pode gerar cobrança por tokens.
 
 ## Critérios de aceite do MVP
@@ -146,7 +148,7 @@ Não reaproveitar regras de prospecção, leads, cobranças ou dados de clientes
 - Cada barbearia conecta seu próprio número comercial; começar com um número de teste da Meta no desenvolvimento.
 - Não cobrar nem solicitar sinal na primeira versão.
 - Confirmar com o primeiro piloto: confirmação automática ou aprovação do barbeiro; prazo de cancelamento; se haverá um segundo lembrete (por exemplo, 24 horas antes); quais barbeiros atendem quais serviços.
-- Antes de hospedar PostgreSQL na VPS, medir a folga real da máquina. Se não houver capacidade, usar Prisma Postgres Free inicialmente.
+- Definir a hospedagem de produção depois de comparar provedores, custos, capacidade e operação. A VPS do DigiBusca é apenas uma possibilidade futura, sujeita a medição e decisão; o Compose atual é somente local.
 
 ## Referências oficiais
 
