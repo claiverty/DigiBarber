@@ -31,7 +31,7 @@ O levantamento detalhado está em [`REQUISITOS-MVP.md`](./REQUISITOS-MVP.md).
 
 ## Rodar a prévia localmente
 
-Requer Node.js 24.12 ou superior. A API local usa `DATABASE_URL`, uma credencial dedicada guardada no `.env` ignorado pelo Git. Ela pode ler somente o catálogo e executar duas funções SQL fechadas para consultar horários e criar reservas; não pode ler dados de clientes nem escrever diretamente em tabelas. O valor nunca é passado ao Next.js nem ao navegador. O `.env.example` mostra o formato sem conter a senha real.
+Requer Node.js 24.12 ou superior. A API local usa `DATABASE_URL`, uma credencial dedicada guardada no `.env` ignorado pelo Git. Ela pode ler somente o catálogo e executar funções SQL fechadas para consultar horários, criar reservas e gerenciar uma reserva pelo token; não pode ler dados de clientes nem escrever diretamente em tabelas. O valor nunca é passado ao Next.js nem ao navegador. O `.env.example` mostra o formato sem conter a senha real.
 
 ```bash
 cp .env.example .env
@@ -49,7 +49,7 @@ npm --prefix frontend run dev -- --port 3002
 
 Abra `http://localhost:3002`. A API exige a senha da role local no `DATABASE_URL`; use a mesma senha configurada no Supabase. Não copie essa senha para `frontend/.env.local`.
 
-O formulário local cria reservas de teste no Supabase. Use dados fictícios enquanto a política de retenção e o autoatendimento de cancelamento ainda não foram implementados. O envio pelo WhatsApp permanece desligado.
+O formulário local cria reservas de teste no Supabase. Cada reserva conectada recebe um link privado para consulta, remarcação ou cancelamento até o horário começar. O token aleatório de 256 bits aparece apenas nesse link; o banco guarda somente seu hash SHA-256. Quem tiver o link consegue gerenciar a reserva, então não o compartilhe. Use dados fictícios até definirmos retenção e privacidade para o produto. O envio pelo WhatsApp permanece desligado.
 
 ## Ambiente local com Docker
 
@@ -77,9 +77,9 @@ Cada push na branch `main` gera o site estático a partir de `frontend/` e publi
 - [x] Banco Supabase de desenvolvimento com RLS e role Postgres de privilégios limitados.
 - [x] API local de catálogo e disponibilidade, sem credenciais no navegador.
 - [x] Reservas de teste persistidas no Supabase com proteção contra horários sobrepostos.
+- [x] Consulta, remarcação e cancelamento por link privado de acesso.
 - [ ] Autenticação da equipe.
 - [ ] Cadastro de equipe, expediente configurável e painel de agenda.
-- [ ] Consulta, remarcação e cancelamento de reservas por token.
 - [ ] Integração oficial e onboarding dos números do WhatsApp.
 - [ ] Lembretes persistentes de uma hora antes.
 

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import Brand from "@/components/Brand";
+import BookingManager from "@/components/BookingManager";
 
 type Service = {
   id: string;
@@ -33,9 +34,11 @@ type CatalogResponse = {
 type BookingResponse = {
   booking: {
     id: string;
+    serviceId: string;
     serviceName: string;
     startsAt: string;
     endsAt: string;
+    managementToken: string;
   };
 };
 
@@ -118,6 +121,11 @@ function formatBookingDate(value: string) {
   }).format(new Date(value));
 }
 
+function createManagementToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export default function DemoPage() {
   const [services, setServices] = useState(exampleServices);
   const [serviceId, setServiceId] = useState(exampleServices[0].id);
@@ -135,6 +143,7 @@ export default function DemoPage() {
   const [confirmed, setConfirmed] = useState(false);
   const [booking, setBooking] = useState<BookingResponse["booking"] | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
+  const [managementToken, setManagementToken] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState("");
 
@@ -258,6 +267,7 @@ export default function DemoPage() {
   function updateSelection(update: () => void) {
     update();
     setIdempotencyKey(null);
+    setManagementToken(null);
     setSubmissionError("");
   }
 
@@ -274,7 +284,9 @@ export default function DemoPage() {
 
     setIsSubmitting(true);
     const requestKey = idempotencyKey ?? crypto.randomUUID();
+    const requestManagementToken = managementToken ?? createManagementToken();
     setIdempotencyKey(requestKey);
+    setManagementToken(requestManagementToken);
 
     try {
       const response = await fetch(`${catalogApiUrl.replace(/\/$/, "")}/api/demo/bookings`, {
@@ -291,6 +303,7 @@ export default function DemoPage() {
           phone,
           whatsappConsent,
           idempotencyKey: requestKey,
+          managementToken: requestManagementToken,
         }),
       });
 
@@ -317,6 +330,7 @@ export default function DemoPage() {
     setPhone("");
     setWhatsappConsent(false);
     setIdempotencyKey(null);
+    setManagementToken(null);
     setSubmissionError("");
     setAvailabilityRevision((current) => current + 1);
   }
@@ -340,13 +354,14 @@ export default function DemoPage() {
             <div className="booking-card-head"><div><span className="eyebrow">AGENDAMENTO ONLINE</span><h2>Escolha seu horário</h2></div><span className="step-count">01 <i>/</i> 03</span></div>
             <fieldset className="booking-field"><legend>1. Qual serviço?</legend><div className="service-options">{services.map((item) => <button className={`service-option ${serviceId === item.id ? "selected" : ""}`} type="button" aria-pressed={serviceId === item.id} onClick={() => { updateSelection(() => setServiceId(item.id)); setTime(null); }} key={item.id}><span className="service-radio">{serviceId === item.id ? "●" : "○"}</span><span className="service-info"><b>{item.name}</b><small>{formatDuration(item.durationMinutes)}</small></span><strong>{formatPrice(item.priceCents)}</strong></button>)}</div></fieldset>
             <fieldset className="booking-field"><legend>2. Quando é melhor?</legend><div className="day-options">{days.map((item) => <button type="button" className={`day-option ${selectedDate === item.value ? "selected" : ""}`} aria-pressed={selectedDate === item.value} onClick={() => updateSelection(() => { setSelectedDate(item.value); setTime(null); })} key={item.value}><span>{item.title}</span><small>{item.subtitle}</small></button>)}</div><div className="time-options">{availableTimes.map((item) => <button type="button" className={`time-option ${time === item ? "selected" : ""}`} aria-pressed={time === item} onClick={() => updateSelection(() => setTime(item))} key={item}>{item}</button>)}</div>{isConnectedDemo && availabilityStatus === "loading" && <p className="booking-inline-message" aria-live="polite">Buscando horários disponíveis…</p>}{isConnectedDemo && availabilityStatus === "unavailable" && <p className="booking-inline-message" role="status">Não foi possível consultar a agenda. Tente novamente.</p>}{isConnectedDemo && availabilityStatus === "ready" && availableTimes.length === 0 && <p className="booking-inline-message" role="status">Não há horários livres para esta data.</p>}</fieldset>
-            <fieldset className="booking-field customer-fields"><legend>3. Seus dados</legend><label>Seu nome<input value={name} onChange={(event) => { setName(event.target.value); setIdempotencyKey(null); }} placeholder="Como podemos te chamar?" maxLength={80} autoComplete="name" required /></label><label>WhatsApp<input value={phone} onChange={(event) => { setPhone(event.target.value); setIdempotencyKey(null); }} placeholder="(61) 99999-9999" inputMode="tel" autoComplete="tel" maxLength={24} required /></label><label className="consent"><input type="checkbox" checked={whatsappConsent} onChange={(event) => { setWhatsappConsent(event.target.checked); setIdempotencyKey(null); }} required /><span>{isConnectedDemo ? "Aceito salvar meu contato no banco de desenvolvimento para esta reserva e para o lembrete quando o WhatsApp estiver ativo." : "Quero receber a confirmação e o lembrete do horário pelo WhatsApp."}</span></label></fieldset>
+            <fieldset className="booking-field customer-fields"><legend>3. Seus dados</legend><label>Seu nome<input value={name} onChange={(event) => { setName(event.target.value); setIdempotencyKey(null); setManagementToken(null); }} placeholder="Como podemos te chamar?" maxLength={80} autoComplete="name" required /></label><label>WhatsApp<input value={phone} onChange={(event) => { setPhone(event.target.value); setIdempotencyKey(null); setManagementToken(null); }} placeholder="(61) 99999-9999" inputMode="tel" autoComplete="tel" maxLength={24} required /></label><label className="consent"><input type="checkbox" checked={whatsappConsent} onChange={(event) => { setWhatsappConsent(event.target.checked); setIdempotencyKey(null); setManagementToken(null); }} required /><span>{isConnectedDemo ? "Aceito salvar meu contato no banco de desenvolvimento e receber um link privado para gerenciar a reserva e futuros lembretes pelo WhatsApp." : "Quero receber a confirmação e o lembrete do horário pelo WhatsApp."}</span></label></fieldset>
             {submissionError && <p className="booking-inline-message" role="alert">{submissionError}</p>}
             <button className="button button-dark booking-submit" disabled={!canConfirm} type="submit">{isSubmitting ? "Confirmando…" : "Confirmar horário"} <span aria-hidden="true">↗</span></button>
-            <p className="booking-privacy">{isConnectedDemo ? "Seu nome e WhatsApp serão salvos no Supabase de desenvolvimento. Nenhuma mensagem será enviada." : "Esta demonstração usa dados de exemplo e não grava suas informações."}</p>
-          </> : <div className="booking-success"><span className="success-check">✓</span><span className="eyebrow">{booking ? "RESERVA DE TESTE CONFIRMADA" : "PRÉVIA DE CONFIRMAÇÃO"}</span><h2>Fechou, {name.split(" ")[0]}.</h2>{booking ? <><p><strong>{booking.serviceName}</strong> ficou reservado para <strong>{formatBookingDate(booking.startsAt)}</strong>.</p><div className="success-detail"><span>REFERÊNCIA</span><b>{booking.id.slice(0, 8).toUpperCase()}</b></div><div className="success-detail"><span>WHATSAPP</span><b>Nenhuma mensagem foi enviada</b></div><p className="booking-privacy">A reserva foi salva no banco de desenvolvimento do Supabase. Ainda não há consulta ou cancelamento automático.</p></> : <><p>Na versão conectada, sua reserva de <strong>{selectedService?.name}</strong> para <strong>{selectedDay?.title.toLowerCase()} às {time}</strong> seria confirmada por WhatsApp.</p><div className="success-detail"><span>WHATSAPP</span><b>{phone}</b></div><div className="success-detail"><span>LEMBRETE</span><b>1 hora antes do horário</b></div></>}<button type="button" className="text-link" onClick={resetDemo}>Fazer outra demonstração ↺</button></div>}
+            <p className="booking-privacy">{isConnectedDemo ? "Seu contato será salvo no Supabase de desenvolvimento. O link de gerenciamento dá acesso a esta reserva; nenhuma mensagem será enviada." : "Esta demonstração usa dados de exemplo e não grava suas informações."}</p>
+          </> : <div className="booking-success"><span className="success-check">✓</span><span className="eyebrow">{booking ? "RESERVA DE TESTE CONFIRMADA" : "PRÉVIA DE CONFIRMAÇÃO"}</span><h2>Fechou, {name.split(" ")[0]}.</h2>{booking ? <><p><strong>{booking.serviceName}</strong> ficou reservado para <strong>{formatBookingDate(booking.startsAt)}</strong>.</p><div className="success-detail"><span>REFERÊNCIA</span><b>{booking.id.slice(0, 8).toUpperCase()}</b></div><div className="success-detail"><span>WHATSAPP</span><b>Nenhuma mensagem foi enviada</b></div><div className="success-detail"><span>GERENCIAR</span><a className="booking-manage-link" href={`/demo/#manage=${booking.managementToken}`}>Abrir link privado ↗</a></div><p className="booking-privacy">Guarde este link. Quem tiver acesso pode consultar, remarcar ou cancelar a reserva.</p></> : <><p>Na versão conectada, sua reserva de <strong>{selectedService?.name}</strong> para <strong>{selectedDay?.title.toLowerCase()} às {time}</strong> seria confirmada por WhatsApp.</p><div className="success-detail"><span>WHATSAPP</span><b>{phone}</b></div><div className="success-detail"><span>LEMBRETE</span><b>1 hora antes do horário</b></div></>}<button type="button" className="text-link" onClick={resetDemo}>Fazer outra demonstração ↺</button></div>}
         </form>
       </section>
+      {catalogApiUrl && <BookingManager apiUrl={catalogApiUrl} />}
       <footer className="demo-footer container"><span>Prévia DigiBarber</span><span>{isConnectedDemo ? "Horários e reservas de teste usam o Supabase · WhatsApp ainda não envia mensagens." : "Serviços de exemplo · nenhuma reserva foi gravada."}</span><Link href="/">Conhecer o DigiBarber ↗</Link></footer>
     </main>
   );

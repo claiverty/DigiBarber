@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 
@@ -14,6 +15,7 @@ const demoSlug = "barbearia-exemplo";
 const rateWindowMs = 60_000;
 const requestWindows = new Map();
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const managementTokenPattern = /^[0-9a-f]{64}$/;
 const supabaseRootCertificate = readFileSync(
   new URL("./certs/prod-ca-2021.crt", import.meta.url),
   "utf8",
@@ -69,6 +71,25 @@ function isCalendarDate(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00.000Z`);
   return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function isClockTime(value) {
+  return typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+function hashManagementToken(token) {
+  return createHash("sha256").update(token, "utf8").digest();
+}
+
+function getBookingPayload(row) {
+  return {
+    id: row.booking_id,
+    serviceId: row.service_id,
+    serviceName: row.service_name,
+    startsAt: row.starts_at,
+    endsAt: row.ends_at,
+    status: row.status,
+  };
 }
 
 async function readJson(request) {
@@ -222,12 +243,12 @@ const server = createServer(async (request, response) => {
       const customerName = typeof body?.name === "string" ? body.name.trim() : "";
       const customerPhone = typeof body?.phone === "string" ? body.phone.replace(/\D/g, "") : "";
       const idempotencyKey = body?.idempotencyKey;
+      const managementToken = body?.managementToken;
 
       if (
         !uuidPattern.test(serviceId ?? "")
         || !isCalendarDate(bookingDate)
-        || typeof startTime !== "string"
-        || !/^\d{2}:\d{2}$/.test(startTime)
+        || !isClockTime(startTime)
         || customerName.length < 2
         || customerName.length > 80
         || /[\u0000-\u001f\u007f]/.test(customerName)
@@ -235,17 +256,27 @@ const server = createServer(async (request, response) => {
         || customerPhone.length > 13
         || body?.whatsappConsent !== true
         || !uuidPattern.test(idempotencyKey ?? "")
+        || !managementTokenPattern.test(managementToken ?? "")
       ) {
         sendJson(response, 400, { error: "Confira os dados e o consentimento para continuar." });
         return;
       }
 
       const result = await pool.query(
-        `select booking_id, service_name, starts_at, ends_at
+        `select booking_id, service_id, service_name, starts_at, ends_at
          from public.create_demo_booking(
-           $1::uuid, $2::date, $3::time, $4::text, $5::text, $6::boolean, $7::uuid
+           $1::uuid, $2::date, $3::time, $4::text, $5::text, $6::boolean, $7::uuid, $8::bytea
          )`,
-        [serviceId, bookingDate, startTime, customerName, customerPhone, true, idempotencyKey],
+        [
+          serviceId,
+          bookingDate,
+          startTime,
+          customerName,
+          customerPhone,
+          true,
+          idempotencyKey,
+          hashManagementToken(managementToken),
+        ],
       );
       const booking = result.rows[0];
       if (!booking) {
@@ -256,9 +287,11 @@ const server = createServer(async (request, response) => {
       sendJson(response, 201, {
         booking: {
           id: booking.booking_id,
+          serviceId: booking.service_id,
           serviceName: booking.service_name,
           startsAt: booking.starts_at,
           endsAt: booking.ends_at,
+          managementToken,
         },
       });
     } catch (error) {
@@ -275,6 +308,136 @@ const server = createServer(async (request, response) => {
         return;
       }
       sendJson(response, 503, { error: "Não foi possível confirmar o horário." });
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/demo/bookings/lookup") {
+    if (isRateLimited(address, "booking-lookup", 20)) {
+      sendJson(response, 429, { error: "Muitas tentativas. Aguarde um minuto e tente novamente." });
+      return;
+    }
+
+    try {
+      const body = await readJson(request);
+      const managementToken = body?.managementToken;
+      if (!managementTokenPattern.test(managementToken ?? "")) {
+        sendJson(response, 400, { error: "Informe um link de reserva válido." });
+        return;
+      }
+
+      const result = await pool.query(
+        `select booking_id, service_id, service_name, starts_at, ends_at, status
+         from public.get_demo_booking($1::bytea)`,
+        [hashManagementToken(managementToken)],
+      );
+      const booking = result.rows[0];
+      if (!booking) {
+        sendJson(response, 404, { error: "Não encontramos uma reserva com esse link." });
+        return;
+      }
+
+      sendJson(response, 200, { booking: getBookingPayload(booking) });
+    } catch (error) {
+      if (error.status) {
+        sendJson(response, error.status, { error: "Confira o link enviado." });
+        return;
+      }
+      sendJson(response, 503, { error: "Não foi possível consultar a reserva." });
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/demo/bookings/cancel") {
+    if (isRateLimited(address, "booking-cancel", 8)) {
+      sendJson(response, 429, { error: "Muitas tentativas. Aguarde um minuto e tente novamente." });
+      return;
+    }
+
+    try {
+      const body = await readJson(request);
+      const managementToken = body?.managementToken;
+      if (!managementTokenPattern.test(managementToken ?? "")) {
+        sendJson(response, 400, { error: "Informe um link de reserva válido." });
+        return;
+      }
+
+      const result = await pool.query(
+        `select booking_id, service_id, service_name, starts_at, ends_at, status
+         from public.cancel_demo_booking($1::bytea)`,
+        [hashManagementToken(managementToken)],
+      );
+      const booking = result.rows[0];
+      if (!booking) {
+        sendJson(response, 409, { error: "Esta reserva não pode mais ser cancelada." });
+        return;
+      }
+
+      sendJson(response, 200, { booking: getBookingPayload(booking) });
+    } catch (error) {
+      if (error.status) {
+        sendJson(response, error.status, { error: "Confira o link enviado." });
+        return;
+      }
+      if (error.code === "P0001" && error.message === "booking_unavailable") {
+        sendJson(response, 409, { error: "Esta reserva não pode mais ser cancelada." });
+        return;
+      }
+      sendJson(response, 503, { error: "Não foi possível cancelar a reserva." });
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/demo/bookings/reschedule") {
+    if (isRateLimited(address, "booking-reschedule", 12)) {
+      sendJson(response, 429, { error: "Muitas tentativas. Aguarde um minuto e tente novamente." });
+      return;
+    }
+
+    try {
+      const body = await readJson(request);
+      const managementToken = body?.managementToken;
+      const bookingDate = body?.date;
+      const startTime = body?.time;
+      if (
+        !managementTokenPattern.test(managementToken ?? "")
+        || !isCalendarDate(bookingDate)
+        || !isClockTime(startTime)
+      ) {
+        sendJson(response, 400, { error: "Escolha uma data e um horário válidos." });
+        return;
+      }
+
+      const result = await pool.query(
+        `select booking_id, service_id, service_name, starts_at, ends_at, status
+         from public.reschedule_demo_booking($1::bytea, $2::date, $3::time)`,
+        [hashManagementToken(managementToken), bookingDate, startTime],
+      );
+      const booking = result.rows[0];
+      if (!booking) {
+        sendJson(response, 409, { error: "Esta reserva não pode mais ser remarcada." });
+        return;
+      }
+
+      sendJson(response, 200, { booking: getBookingPayload(booking) });
+    } catch (error) {
+      if (error.status) {
+        sendJson(response, error.status, { error: "Confira os dados enviados." });
+        return;
+      }
+      if (error.code === "22023") {
+        sendJson(response, 400, { error: "Escolha uma data e um horário disponíveis." });
+        return;
+      }
+      if (error.code === "P0001" && error.message === "booking_unavailable") {
+        sendJson(response, 409, { error: "Esta reserva não pode mais ser remarcada." });
+        return;
+      }
+      if (error.code === "P0001" && error.message === "slot_unavailable") {
+        sendJson(response, 409, { error: "Esse horário acabou de ficar indisponível. Escolha outro." });
+        return;
+      }
+      sendJson(response, 503, { error: "Não foi possível remarcar a reserva." });
     }
     return;
   }
