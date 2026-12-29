@@ -33,15 +33,15 @@ O levantamento detalhado está em [`REQUISITOS-MVP.md`](./REQUISITOS-MVP.md).
 Requer Node.js 24.12 ou superior.
 
 ```bash
-npm ci
-npm run dev
+npm --prefix frontend ci
+npm --prefix frontend run dev
 ```
 
 Abra `http://localhost:3000`.
 
 ## Deploy
 
-Cada push na branch `main` gera o site estático e publica a prévia no GitHub Pages. Esse deploy não hospeda o backend nem configura banco de dados ou webhooks do WhatsApp.
+Cada push na branch `main` gera o site estático a partir de `frontend/` e publica a prévia no GitHub Pages. Esse deploy não hospeda o backend nem configura banco de dados ou webhooks do WhatsApp.
 
 ## Status
 

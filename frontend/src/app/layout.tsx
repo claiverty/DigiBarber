@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import "./globals.css";
+import "@/styles/global.css";
 
 export const metadata: Metadata = {
   title: "DigiBarber — sua agenda, no site e no WhatsApp",
