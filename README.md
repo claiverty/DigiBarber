@@ -49,7 +49,9 @@ npm --prefix frontend run dev -- --port 3002
 
 Abra `http://localhost:3002`. A API exige a senha da role local no `DATABASE_URL`; use a mesma senha configurada no Supabase. Não copie essa senha para `frontend/.env.local`.
 
-O formulário local cria reservas de teste no Supabase. Cada reserva conectada recebe um link privado para consulta, remarcação ou cancelamento até o horário começar. O token aleatório de 256 bits aparece apenas nesse link; o banco guarda somente seu hash SHA-256. Quem tiver o link consegue gerenciar a reserva, então não o compartilhe. Use dados fictícios até definirmos retenção e privacidade para o produto. O envio pelo WhatsApp permanece desligado. A migration `20261230090000_demo_reminder_queue.sql` agenda no banco um lembrete para uma hora antes e atualiza ou cancela esse agendamento quando a reserva muda; ela ainda não envia mensagens.
+O formulário local cria reservas de teste no Supabase. Cada reserva conectada recebe um link privado para consulta, remarcação ou cancelamento até o horário começar. O token aleatório de 256 bits aparece apenas nesse link; o banco guarda somente seu hash SHA-256. Quem tiver o link consegue gerenciar a reserva, então não o compartilhe. Use dados fictícios até definirmos retenção e privacidade para o produto. A migration `20261230090000_demo_reminder_queue.sql` agenda o lembrete uma hora antes. A migration `20261230100000_demo_booking_notifications.sql` adiciona uma fila privada para confirmações e lembretes, incluindo cancelamento e reagendamento da fila junto com a reserva.
+
+O worker de envio aceita mensagens transacionais pela Evolution API, com até cinco tentativas escalonadas quando a API responde explicitamente com limite temporário. Falhas com resultado incerto ficam para revisão manual, para evitar reenvio duplicado. O worker fica pausado por padrão (`WHATSAPP_NOTIFICATIONS_ENABLED=false`) e só processa a fila com a instância conectada. Marcar uma mensagem como enviada significa que a Evolution aceitou a solicitação; confirmação de entrega por webhook ainda não está integrada.
 
 O painel da equipe fica em `http://localhost:3002/equipe/`. O frontend usa apenas a configuração pública do app Firebase em `frontend/.env.local`; o backend valida o token Firebase com o Admin SDK e Application Default Credentials. Defina `FIREBASE_PROJECT_ID` e `TEAM_OWNER_EMAIL` no `.env` do backend. A primeira sessão Google verificada com esse e-mail cria a associação de proprietário. A migration `20261229200000_team_access_and_schedule.sql` cria as funções e tabelas privadas de equipe; aplique as migrations pelo Supabase antes de tentar entrar.
 
@@ -74,6 +76,8 @@ A versão v2.4.0 exige ativação antes de liberar as rotas. Se `EVOLUTION_OPERA
 
 Este projeto usa a integração `WHATSAPP-BAILEYS` da Evolution API. Ela vincula uma sessão do WhatsApp Web por QR e tem limitações diferentes da WhatsApp Business Cloud API. Para produção, ainda será necessário escolher a hospedagem, planejar disponibilidade contínua e revisar os termos e requisitos aplicáveis ao número conectado.
 
+Ativar a Evolution e preparar o QR não habilita disparos. Depois que o número comercial do piloto estiver conectado e os envios forem autorizados, defina `WHATSAPP_NOTIFICATIONS_ENABLED=true` no ambiente da API. O painel mostra falhas e oferece reenvio manual ao proprietário; confira se uma mensagem de resultado incerto já chegou antes de repetir.
+
 As migrations em `supabase/migrations/` criam o catálogo, as reservas de teste e a role restrita. A senha da role não fica em migration: defina uma senha forte no SQL Editor do Supabase e guarde a mesma apenas em `DATABASE_URL` dentro do `.env`.
 
 ## Deploy
@@ -92,9 +96,10 @@ Cada push na branch `main` gera o site estático a partir de `frontend/` e publi
 - [x] Consulta, remarcação e cancelamento por link privado de acesso.
 - [x] Escolha de profissional e disponibilidade individual, usando expediente inicial cadastrado no Supabase.
 - [x] Painel de equipe com login Firebase, agenda diária, cancelamento e edição de expediente.
-- [ ] Ativar e parear a Evolution API local; ainda não há envio de mensagens.
+- [x] Evolution API local ativa e integrada ao painel; o pareamento do número comercial fica para o piloto.
 - [x] Agendamento persistente de lembrete no banco, ligado à reserva e cancelado ou reagendado junto com ela.
-- [ ] Envio e retentativas de confirmação e lembrete pelo WhatsApp, após ativar e parear a integração.
+- [x] Fila durável de confirmações e lembretes, envio pela Evolution, retentativas seguras e reenvio manual por proprietário.
+- [ ] Conectar o número comercial do piloto e liberar os envios automáticos.
 
 ## Licença
 

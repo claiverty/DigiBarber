@@ -69,6 +69,9 @@ async function request(path, { method = "GET", body, timeoutMs = 8_000 } = {}) {
     if (response.status === 503 && apiCode === "LICENSE_REQUIRED") {
       throw new EvolutionError("license_required", "A Evolution API precisa ser ativada pelo Manager local.");
     }
+    if (response.status === 429) {
+      throw new EvolutionError("rate_limited", "A Evolution API pediu para tentar novamente mais tarde.");
+    }
     if (response.status === 401 || response.status === 403) {
       throw new EvolutionError("invalid_key", "A chave local da Evolution API não foi aceita.");
     }
@@ -195,4 +198,16 @@ export async function connectEvolution() {
   const availableQr = status.qr ?? qr;
   if (availableQr) return publicStatus("awaiting_qr", "Escaneie o QR com o WhatsApp do aparelho. Ele expira em cerca de um minuto.", availableQr);
   return publicStatus("awaiting_qr", "A Evolution ainda está preparando o QR. Clique em Atualizar QR em alguns segundos.");
+}
+
+export async function sendWhatsAppText(number, message) {
+  if (!/^\d{12,13}$/.test(number ?? "") || typeof message !== "string" || !message.trim() || message.length > 1000) {
+    throw new EvolutionError("invalid_message", "A mensagem ou o telefone não está em um formato válido.");
+  }
+
+  return request(`/message/sendText/${encodeURIComponent(instanceName)}`, {
+    method: "POST",
+    body: { number, text: message.trim() },
+    timeoutMs: 12_000,
+  });
 }

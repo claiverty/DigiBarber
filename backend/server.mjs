@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { Pool } from "pg";
-import { connectEvolution, getEvolutionStatus } from "./evolution.mjs";
+import { connectEvolution, getEvolutionStatus, sendWhatsAppText } from "./evolution.mjs";
 
 const host = process.env.HOST ?? "127.0.0.1";
 const port = Number(process.env.PORT ?? 3004);
@@ -23,6 +23,7 @@ const rateWindowMs = 60_000;
 const requestWindows = new Map();
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const managementTokenPattern = /^[0-9a-f]{64}$/;
+const whatsappNotificationsEnabled = process.env.WHATSAPP_NOTIFICATIONS_ENABLED?.trim().toLowerCase() === "true";
 const supabaseRootCertificate = readFileSync(
   new URL("./certs/prod-ca-2021.crt", import.meta.url),
   "utf8",
@@ -99,6 +100,90 @@ function getBookingPayload(row) {
     endsAt: row.ends_at,
     status: row.status,
   };
+}
+
+function toEvolutionNumber(value) {
+  const digits = String(value ?? "").replace(/\D/g, "");
+  if ((digits.length === 10 || digits.length === 11) && !digits.startsWith("55")) {
+    return `55${digits}`;
+  }
+  if ((digits.length === 12 || digits.length === 13) && digits.startsWith("55")) {
+    return digits;
+  }
+  const error = new Error("invalid_recipient");
+  error.code = "invalid_recipient";
+  throw error;
+}
+
+function getNotificationMessage(notification) {
+  const firstName = String(notification.customer_name ?? "").trim().split(/\s+/)[0] || "cliente";
+  const date = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: notification.timezone || "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(new Date(notification.starts_at));
+  const time = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: notification.timezone || "America/Sao_Paulo",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(notification.starts_at));
+  const title = notification.notification_type === "reminder" ? "Lembrete do seu horário" : "Seu horário está confirmado";
+  return `Olá, ${firstName}! ${title} em ${notification.barbershop_name}: ${notification.service_name} com ${notification.barber_name}, ${date} às ${time}.`;
+}
+
+function getNotificationFailure(error) {
+  if (error?.code === "rate_limited") return { code: "rate_limited", retryable: true };
+  if (error?.code === "invalid_recipient") return { code: "invalid_recipient", retryable: false };
+  if (error?.code === "invalid_key") return { code: "invalid_key", retryable: false };
+  if (error?.code === "license_required") return { code: "license_required", retryable: false };
+  if (error?.code === "not_configured") return { code: "not_configured", retryable: false };
+  if (error?.code === "unavailable") return { code: "delivery_unknown", retryable: false };
+  return { code: "provider_rejected", retryable: false };
+}
+
+let notificationWorkerRunning = false;
+let notificationWorkerTimer = null;
+
+async function processWhatsAppNotificationBatch() {
+  if (!whatsappNotificationsEnabled || notificationWorkerRunning) return;
+  notificationWorkerRunning = true;
+  try {
+    const status = await getEvolutionStatus();
+    if (status.state !== "connected") return;
+
+    const claimed = await pool.query(
+      "select * from public.claim_demo_booking_notifications($1, $2)",
+      [5, 120],
+    );
+    for (const notification of claimed.rows) {
+      try {
+        await sendWhatsAppText(
+          toEvolutionNumber(notification.customer_phone),
+          getNotificationMessage(notification),
+        );
+        await pool.query(
+          "select public.complete_demo_booking_notification($1::uuid)",
+          [notification.notification_id],
+        );
+      } catch (error) {
+        const failure = getNotificationFailure(error);
+        try {
+          await pool.query(
+            "select public.fail_demo_booking_notification($1::uuid, $2, $3)",
+            [notification.notification_id, failure.code, failure.retryable],
+          );
+        } catch {
+          console.error("WhatsApp notification state could not be saved.");
+        }
+      }
+    }
+  } catch {
+    console.error("WhatsApp notification worker could not process the queue.");
+  } finally {
+    notificationWorkerRunning = false;
+  }
 }
 
 async function verifyTeamIdentity(request) {
@@ -309,6 +394,78 @@ const server = createServer(async (request, response) => {
         return;
       }
       sendTeamError(response, error, "Não foi possível preparar a conexão do WhatsApp.");
+    }
+    return;
+  }
+
+  if (request.method === "GET" && requestUrl.pathname === "/api/team/notifications") {
+    if (isRateLimited(address, "team-notifications", 30)) {
+      sendJson(response, 429, { error: "Muitas consultas. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      if (member.role !== "owner") {
+        sendJson(response, 403, { error: "Somente o proprietário pode consultar falhas de envio." });
+        return;
+      }
+      const result = await pool.query(
+        "select * from public.get_demo_booking_notification_failures($1)",
+        [member.email],
+      );
+      sendJson(response, 200, {
+        enabled: whatsappNotificationsEnabled,
+        failures: result.rows.map((row) => ({
+          id: row.notification_id,
+          type: row.notification_type,
+          customerName: row.customer_name,
+          serviceName: row.service_name,
+          barberName: row.barber_name,
+          startsAt: row.starts_at,
+          attempts: row.attempt_count,
+          failureCode: row.failure_code,
+          updatedAt: row.updated_at,
+        })),
+      });
+    } catch (error) {
+      sendTeamError(response, error, "Não foi possível consultar os envios do WhatsApp.");
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/team/notifications/retry") {
+    if (isRateLimited(address, "team-notification-retry", 8)) {
+      sendJson(response, 429, { error: "Muitas tentativas. Aguarde um minuto e tente novamente." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      if (member.role !== "owner") {
+        sendJson(response, 403, { error: "Somente o proprietário pode reenviar mensagens." });
+        return;
+      }
+      if (!whatsappNotificationsEnabled) {
+        sendJson(response, 409, { error: "Os envios automáticos estão pausados." });
+        return;
+      }
+      const body = await readJson(request);
+      if (!uuidPattern.test(body?.notificationId ?? "")) {
+        sendJson(response, 400, { error: "Falha de envio inválida." });
+        return;
+      }
+      const result = await pool.query(
+        "select public.retry_demo_booking_notification($1, $2::uuid) as retried",
+        [member.email, body.notificationId],
+      );
+      if (result.rows[0]?.retried !== true) {
+        sendJson(response, 409, { error: "Este envio não pode mais ser repetido." });
+        return;
+      }
+      sendJson(response, 200, { status: "queued" });
+    } catch (error) {
+      sendTeamError(response, error, "Não foi possível repetir o envio.");
     }
     return;
   }
@@ -747,6 +904,11 @@ const server = createServer(async (request, response) => {
 
 server.listen(port, host, () => {
   console.log(`DigiBarber local API listening on ${host}:${port}`);
+  if (whatsappNotificationsEnabled) {
+    void processWhatsAppNotificationBatch();
+    notificationWorkerTimer = setInterval(() => void processWhatsAppNotificationBatch(), 15_000);
+    notificationWorkerTimer.unref();
+  }
 });
 
 let isShuttingDown = false;
@@ -754,6 +916,7 @@ let isShuttingDown = false;
 async function shutdown() {
   if (isShuttingDown) return;
   isShuttingDown = true;
+  if (notificationWorkerTimer) clearInterval(notificationWorkerTimer);
   server.close();
   await pool.end();
 }

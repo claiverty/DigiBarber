@@ -26,6 +26,18 @@ type Appointment = {
   status: "confirmed" | "cancelled";
 };
 type SchedulePayload = { appointments: Appointment[]; staff: StaffMember[] };
+type NotificationFailure = {
+  id: string;
+  type: "confirmation" | "reminder";
+  customerName: string;
+  serviceName: string;
+  barberName: string;
+  startsAt: string;
+  attempts: number;
+  failureCode: string;
+  updatedAt: string;
+};
+type NotificationOverview = { enabled: boolean; failures: NotificationFailure[] };
 type EvolutionStatus = {
   provider: "Evolution API";
   configured: boolean;
@@ -76,6 +88,26 @@ function formatDateLabel(value: string) {
   }).format(new Date(Date.UTC(year, month - 1, day, 15)));
 }
 
+function formatNotificationDate(value: string) {
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
+
+function notificationFailureLabel(code: string) {
+  if (code === "delivery_unknown") return "Entrega sem confirmação; confira antes de reenviar.";
+  if (code === "invalid_recipient") return "Telefone fora do formato aceito.";
+  if (code === "invalid_key") return "Chave da Evolution recusada.";
+  if (code === "license_required") return "Ativação da Evolution pendente.";
+  if (code === "rate_limited") return "Limite temporário da Evolution.";
+  if (code === "not_configured") return "Evolution sem configuração completa.";
+  return "A Evolution recusou a mensagem.";
+}
+
 async function requestTeam<T>(user: User, path: string, init?: RequestInit): Promise<T> {
   if (!apiBase) throw new Error("A API da equipe não está configurada neste endereço.");
   const token = await user.getIdToken();
@@ -122,6 +154,9 @@ export default function TeamPanel() {
   const [evolutionStatus, setEvolutionStatus] = useState<EvolutionStatus | null>(null);
   const [evolutionBusy, setEvolutionBusy] = useState(false);
   const [evolutionError, setEvolutionError] = useState("");
+  const [notificationOverview, setNotificationOverview] = useState<NotificationOverview | null>(null);
+  const [notificationError, setNotificationError] = useState("");
+  const [retryingNotificationId, setRetryingNotificationId] = useState<string | null>(null);
 
   useEffect(() => {
     setScheduleDate(todayInSaoPaulo());
@@ -210,6 +245,34 @@ export default function TeamPanel() {
     };
   }, [session?.role, user]);
 
+  useEffect(() => {
+    if (!user || session?.role !== "owner") {
+      setNotificationOverview(null);
+      setNotificationError("");
+      return;
+    }
+
+    let mounted = true;
+    const refreshNotifications = async () => {
+      try {
+        const overview = await requestTeam<NotificationOverview>(user, "/api/team/notifications");
+        if (mounted) {
+          setNotificationOverview(overview);
+          setNotificationError("");
+        }
+      } catch (error) {
+        if (mounted) setNotificationError(getErrorMessage(error, "Não foi possível consultar os envios do WhatsApp."));
+      }
+    };
+
+    void refreshNotifications();
+    const timer = window.setInterval(() => void refreshNotifications(), 30_000);
+    return () => {
+      mounted = false;
+      window.clearInterval(timer);
+    };
+  }, [session?.role, user]);
+
   const selectedEditorStaff = useMemo(
     () => schedule.staff.find((staff) => staff.id === editorStaffId) ?? null,
     [editorStaffId, schedule.staff],
@@ -287,6 +350,24 @@ export default function TeamPanel() {
       setEvolutionError(getErrorMessage(error, "Não foi possível preparar o QR do WhatsApp."));
     } finally {
       setEvolutionBusy(false);
+    }
+  }
+
+  async function retryNotification(notificationId: string) {
+    if (!user || !notificationOverview?.enabled) return;
+    setRetryingNotificationId(notificationId);
+    setNotificationError("");
+    try {
+      await requestTeam(user, "/api/team/notifications/retry", {
+        method: "POST",
+        body: JSON.stringify({ notificationId }),
+      });
+      const overview = await requestTeam<NotificationOverview>(user, "/api/team/notifications");
+      setNotificationOverview(overview);
+    } catch (error) {
+      setNotificationError(getErrorMessage(error, "Não foi possível repetir o envio."));
+    } finally {
+      setRetryingNotificationId(null);
     }
   }
 
@@ -441,6 +522,31 @@ export default function TeamPanel() {
                 {evolutionBusy ? "Preparando QR…" : evolutionStatus?.qr ? "Atualizar QR" : evolutionStatus?.state === "connected" ? "WhatsApp conectado" : "Gerar QR de conexão"}
               </button>
               <p className="team-hint">O DigiBarber usa a Evolution API. Esta tela só gerencia a conexão; ela não envia mensagens de teste.</p>
+              <div className="team-notification-queue" aria-live="polite">
+                <p className="team-whatsapp-detail">
+                  {notificationOverview?.enabled
+                    ? "Confirmações e lembretes automáticos estão liberados para a fila."
+                    : "Confirmações e lembretes automáticos estão pausados."}
+                </p>
+                {notificationError && <p className="team-message team-message-error" role="alert">{notificationError}</p>}
+                {notificationOverview?.failures.map((failure) => (
+                  <article className="team-notification-failure" key={failure.id}>
+                    <div>
+                      <strong>{failure.type === "confirmation" ? "Confirmação" : "Lembrete"} · {failure.customerName}</strong>
+                      <p>{failure.serviceName} com {failure.barberName} · {formatNotificationDate(failure.startsAt)}</p>
+                      <small>{notificationFailureLabel(failure.failureCode)} · {failure.attempts} tentativa(s)</small>
+                    </div>
+                    <button
+                      className="team-notification-retry"
+                      type="button"
+                      onClick={() => void retryNotification(failure.id)}
+                      disabled={!notificationOverview.enabled || retryingNotificationId === failure.id}
+                    >
+                      {retryingNotificationId === failure.id ? "Enfileirando…" : "Reenviar"}
+                    </button>
+                  </article>
+                ))}
+              </div>
             </section>
           )}
 
