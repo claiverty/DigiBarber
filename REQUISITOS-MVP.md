@@ -1,0 +1,159 @@
+# DigiBarber — requisitos e arquitetura inicial
+
+**Data:** 29/12/2026
+
+**Status:** proposta inicial para revisar antes da implementação.
+
+**Escopo:** MVP de agenda online e atendimento por WhatsApp para barbearias.
+
+## Objetivo
+
+Permitir que uma barbearia configure serviços, barbeiros e horários e que seus clientes marquem, consultem, remarquem ou cancelem horários pelo site ou pelo WhatsApp. Os dois canais devem consultar e atualizar a mesma agenda.
+
+O sistema nasce como SaaS multiempresa: cada barbearia tem seus próprios dados, usuários, agenda, clientes, configurações de IA e conexão de WhatsApp.
+
+## Requisitos funcionais do MVP
+
+### Conta e configuração da barbearia
+
+- Criar uma barbearia com nome, endereço, telefone, fuso horário e identificador público para o link de agendamento.
+- Cadastrar serviços com nome, duração, preço e disponibilidade.
+- Cadastrar barbeiros e associar cada um aos serviços que realiza.
+- Configurar expediente, intervalos, folgas, feriados, antecedência mínima e limites de cancelamento/remarcação.
+- Convidar usuários e definir papéis de proprietário, gerente e barbeiro.
+- Permitir que a barbearia pause a IA e continue atendendo manualmente.
+
+### Agendamento pelo site
+
+- Abrir uma página pública por barbearia, sem exigir conta do cliente.
+- Permitir escolher serviço, barbeiro opcional, data e horário realmente disponíveis.
+- Coletar nome e telefone do cliente e mostrar um resumo para confirmação.
+- Pedir consentimento para receber confirmação e lembrete do agendamento pelo WhatsApp.
+- Criar, consultar, remarcar e cancelar agendamentos por links de acesso com token curto e difícil de adivinhar.
+- Mostrar confirmação clara, localização e instruções da barbearia.
+
+### Agendamento pelo WhatsApp com IA
+
+- Responder perguntas sobre serviços, preços, duração, endereço e expediente usando os dados configurados pela barbearia.
+- Perguntar o que falta para marcar: serviço, barbeiro (se desejado), data/horário, nome e telefone.
+- Consultar horários por uma função do backend e apresentar opções existentes.
+- Pedir confirmação explícita antes de criar ou alterar uma reserva.
+- Enviar confirmação após a reserva e programar um lembrete pelo WhatsApp para 1 hora antes do horário.
+- Permitir consultar, remarcar e cancelar agendamentos com verificação suficiente da identidade do cliente.
+- Oferecer transferência clara para uma pessoa e interromper a automação quando a conversa for assumida manualmente.
+- Registrar mensagens e estados da conversa por barbearia, sem misturar clientes entre empresas.
+- Se o agendamento for remarcado, atualizar o lembrete; se for cancelado, impedir o envio pendente. Se a reserva acontecer com menos de uma hora de antecedência, enviar apenas a confirmação imediata.
+
+### Painel da barbearia
+
+- Ver agenda por dia e semana.
+- Criar, editar, confirmar e cancelar reservas manualmente.
+- Bloquear períodos para folga, atraso, reunião ou manutenção.
+- Ver cadastro e histórico básico dos clientes.
+- Acompanhar o estado da conexão do WhatsApp e ativar/desativar a IA.
+- Ver avisos de falha no envio e permitir reenvio manual.
+
+## Regras importantes de agenda
+
+- PostgreSQL é a fonte oficial de disponibilidade e agendamentos; site, WhatsApp e painel usam o mesmo backend.
+- A duração do serviço e o expediente do barbeiro determinam os horários oferecidos.
+- A criação da reserva ocorre em transação no banco. Uma corrida entre dois clientes não pode confirmar o mesmo barbeiro no mesmo período.
+- A IA não inventa nem decide horários, preço ou duração. Ela pede dados e chama funções tipadas do backend; o backend valida e grava.
+- Horários são armazenados com fuso e exibidos no fuso da barbearia. O padrão inicial é `America/Sao_Paulo`.
+- A reserva é confirmada automaticamente quando o horário ainda está livre. A barbearia poderá escolher confirmação manual numa configuração futura.
+
+## Fora do primeiro MVP
+
+- Cobrança, sinal ou pagamento dentro da reserva.
+- Sincronização bidirecional com Google Calendar.
+- Aplicativos nativos para iOS e Android.
+- Campanhas em massa, prospecção ou mensagens de marketing.
+- Franquias, múltiplas unidades na mesma conta e domínio personalizado.
+
+Google Calendar pode entrar depois como espelho opcional. Não será a fonte da verdade, porque a disponibilidade precisa ser idêntica nos dois canais e protegida contra reservas simultâneas.
+
+## Stack recomendada
+
+| Camada | Escolha proposta | Motivo |
+| --- | --- | --- |
+| Interface | Next.js, React e TypeScript | Mesma linguagem e base já usadas no DigiBusca. |
+| API e regras | Node.js e TypeScript | Reaproveita organização de rotas, validações e serviços do DigiBusca. |
+| Banco | PostgreSQL | Mantém transações, consultas de agenda e compatibilidade com `pg`. |
+| Login da equipe | Firebase Authentication | Reaproveita a tecnologia existente; idealmente em projeto Firebase separado do DigiBusca. |
+| IA | Adaptador e provedores já usados no DigiBusca | Não precisamos criar um novo motor de IA; precisamos adicionar ferramentas de agenda e regras determinísticas. |
+| WhatsApp | WhatsApp Business Platform Cloud API, oficial da Meta | Receber mensagens por webhook e responder pelo número comercial da barbearia. |
+| Interface visual | Tailwind CSS, se mantivermos a base atual | Reaproveita o fluxo de desenvolvimento do DigiBusca. |
+| Implantação | Docker na VPS já usada pelo DigiBusca, se houver capacidade | Evita contratar outra hospedagem no piloto e mantém o app acordado. |
+| Tarefas em segundo plano | Fila durável baseada em PostgreSQL | Confirmações, lembretes e tentativas de envio podem sobreviver a reinícios do app. |
+
+### Decisão de banco para o MVP
+
+**Opção gerenciada recomendada:** Prisma Postgres Free. É PostgreSQL padrão, funciona com o cliente `pg` e declara não ter cold starts. O Free inclui 2 GB e 200 mil operações SQL mensais. Ao esgotar a cota, novas consultas param até a renovação; o plano também não inclui backups diários. Serve para validar o MVP, com limite e backup documentados.
+
+**Opção sem custo incremental de fornecedor:** instalar PostgreSQL em um container separado na VPS do DigiBusca. Isso não acrescenta cobrança de banco se a VPS já estiver paga e tiver capacidade. Antes de escolher, é necessário conferir RAM, CPU, disco, backups e efeito de compartilhar a máquina. O `docker-compose.yml` atual já limita vários serviços e não permite concluir, sem olhar métricas da VPS, que há folga.
+
+**Supabase Free não é a base proposta:** projeto gratuito pode pausar após uma semana sem atividade. Criar outro login não muda essa característica e não será tratado como forma de contornar cotas.
+
+## Reuso do DigiBusca
+
+No DigiBusca já existem Next.js/React/TypeScript, API Node, PostgreSQL por `pg`, Firebase Authentication, adaptadores de provedores de IA e uma interface para provedores de WhatsApp. A proposta é reaproveitar padrões e conectores úteis, mantendo DigiBarber como produto e banco separados.
+
+Partes a adaptar:
+
+- Adaptador de IA para `listar_servicos`, `consultar_disponibilidade`, `criar_agendamento`, `remarcar`, `cancelar` e `transferir_para_pessoa`.
+- Adaptador oficial do WhatsApp Cloud API e processamento de webhooks.
+- Autenticação da equipe e configuração segura de integrações.
+- UI responsiva e implantação Docker já usadas na plataforma existente.
+
+Não reaproveitar regras de prospecção, leads, cobranças ou dados de clientes do DigiBusca no domínio da barbearia.
+
+## Requisitos de WhatsApp e IA
+
+- No webhook, validar a origem, deduplicar IDs de mensagens e responder rapidamente. Processamento de IA e envio podem seguir em fila com tentativas controladas.
+- Respeitar opt-in. Fora da janela de atendimento de 24 horas, mensagens iniciadas pela empresa exigem template aprovado; lembretes podem ter custo da Meta conforme categoria e país.
+- O lembrete de 1 hora é um trabalho agendado e persistente: deve sobreviver a reinícios, ser enviado no máximo uma vez e usar template utilitário aprovado quando estiver fora da janela de atendimento.
+- Mostrar uma rota clara para atendimento humano.
+- Guardar segredos no servidor, nunca no navegador.
+- O assistente serve somente a operação daquela barbearia. Não usar conversas dos clientes para treinar ou melhorar modelos compartilhados.
+- Para oferecer o SaaS publicamente, planejar onboarding oficial dos números das barbearias. A Meta descreve fluxo de Tech Provider, permissões avançadas e Embedded Signup para cadastrar clientes; isso é uma etapa de lançamento, não só uma chamada de API.
+- Como o público inicial é brasileiro, revisar os Termos atuais da Meta para AI Providers e confirmar que os números e o caso de uso permanecem elegíveis antes de publicar.
+
+## Segurança e operação
+
+- Cada registro de negócio deve pertencer a uma barbearia; toda consulta e mutação valida o vínculo do usuário com essa barbearia no servidor.
+- O navegador nunca acessa credenciais do banco diretamente.
+- Aplicar validação de entrada, limite de tentativas, proteção de webhook e logs sem tokens ou conteúdo sensível desnecessário.
+- Persistir eventos de reserva para permitir auditoria e evitar duplicação quando webhooks forem reenviados.
+- Definir política de retenção e exclusão de dados, aviso de privacidade e acesso aos dados do cliente.
+- Ter backup e ensaio de restauração antes de considerar reservas reais críticas. No Prisma Free, planejar exportação periódica; na VPS, configurar backup fora do volume principal.
+- Controlar consumo de IA por barbearia. Reutilizar uma chave existente ainda pode gerar cobrança por tokens.
+
+## Critérios de aceite do MVP
+
+1. Uma reserva feita pelo site aparece imediatamente no painel e não pode ser oferecida novamente no WhatsApp.
+2. Uma reserva feita pelo WhatsApp aparece imediatamente no site e no painel.
+3. Duas tentativas concorrentes não confirmam horários sobrepostos para o mesmo barbeiro.
+4. A IA só confirma disponibilidade após validação do backend e confirmação do cliente.
+5. Uma barbearia não consegue consultar ou alterar os dados de outra.
+6. O dono consegue configurar serviços, equipe, expediente e bloqueios sem intervenção técnica.
+7. O cliente consegue pedir atendimento humano, remarcar e cancelar de forma verificável.
+8. Webhooks repetidos não criam respostas ou agendamentos duplicados.
+9. Cada reserva válida agenda exatamente um lembrete para 1 hora antes; cancelamento remove o envio e remarcação ajusta o horário.
+
+## Pressupostos e decisões em aberto
+
+- Começar com uma barbearia piloto e estrutura multiempresa desde o início.
+- Cada barbearia conecta seu próprio número comercial; começar com um número de teste da Meta no desenvolvimento.
+- Não cobrar nem solicitar sinal na primeira versão.
+- Confirmar com o primeiro piloto: confirmação automática ou aprovação do barbeiro; prazo de cancelamento; se haverá um segundo lembrete (por exemplo, 24 horas antes); quais barbeiros atendem quais serviços.
+- Antes de hospedar PostgreSQL na VPS, medir a folga real da máquina. Se não houver capacidade, usar Prisma Postgres Free inicialmente.
+
+## Referências oficiais
+
+- [Prisma Postgres — planos e limites](https://www.prisma.io/pricing?view=full)
+- [Prisma Postgres — conexão com clientes PostgreSQL](https://www.prisma.io/docs/postgres)
+- [Supabase — planos](https://supabase.com/pricing)
+- [WhatsApp Business Messaging Policy](https://whatsappbusiness.com/policy/)
+- [WhatsApp Business Solution Terms](https://www.whatsapp.com/legal/business-solution-terms/)
+- [Meta — Tech Providers](https://developers.facebook.com/docs/development/release/tech-providers)
+- [Meta — WhatsApp Business Platform e Embedded Signup](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview/)

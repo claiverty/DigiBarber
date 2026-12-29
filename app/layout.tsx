@@ -1,0 +1,16 @@
+import type { Metadata } from "next";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "DigiBarber — sua agenda, no site e no WhatsApp",
+  description:
+    "Uma agenda simples para barbearias, com agendamento online e atendimento pelo WhatsApp.",
+};
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <html lang="pt-BR">
+      <body>{children}</body>
+    </html>
+  );
+}
