@@ -1,6 +1,32 @@
 name: digibarber-local
 
 services:
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Configure DATABASE_URL in the ignored .env}
+      HOST: 0.0.0.0
+      PORT: "3001"
+      FRONTEND_ORIGINS: "${FRONTEND_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
+    ports:
+      - "127.0.0.1:3004:3001"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+
   frontend:
     build:
       context: ./frontend
@@ -8,6 +34,7 @@ services:
     command: npm run dev -- --hostname 0.0.0.0 --port 3000
     environment:
       NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_CATALOG_API_URL: http://127.0.0.1:3004
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
@@ -15,27 +42,10 @@ services:
       - frontend_node_modules:/app/node_modules
       - frontend_next:/app/.next
     init: true
-
-  db:
-    image: postgres:17-alpine
-    env_file:
-      - .env
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:?Copie .env.example para .env antes de iniciar}
-      POSTGRES_USER: ${POSTGRES_USER:?Copie .env.example para .env antes de iniciar}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copie .env.example para .env antes de iniciar}
-    ports:
-      - "127.0.0.1:5432:5432"
-    volumes:
-      - digibarber_postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
-  digibarber_postgres_data:
   frontend_node_modules:
   frontend_next:

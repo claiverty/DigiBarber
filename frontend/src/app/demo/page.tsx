@@ -1,47 +1,467 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Brand from "@/components/Brand";
+import BookingManager from "@/components/BookingManager";
 
-const services = [
-  { name: "Corte tradicional", duration: "30 min", price: "R$ 45" },
-  { name: "Corte + barba", duration: "1 hora", price: "R$ 75" },
-  { name: "Barba", duration: "30 min", price: "R$ 35" },
+type Service = {
+  id: string;
+  name: string;
+  durationMinutes: number;
+  priceCents: number;
+};
+
+type Barber = {
+  id: string;
+  name: string;
+};
+
+type DateChoice = {
+  value: string;
+  title: string;
+  subtitle: string;
+};
+
+type CatalogResponse = {
+  shop: {
+    city: string | null;
+    neighborhood: string | null;
+  };
+  services: Array<{
+    id: string;
+    name: string;
+    duration_minutes: number;
+    price_cents: number;
+  }>;
+  barbers: Barber[];
+};
+
+type BookingResponse = {
+  booking: {
+    id: string;
+    serviceId: string;
+    serviceName: string;
+    barberId: string;
+    barberName: string;
+    startsAt: string;
+    endsAt: string;
+    managementToken: string;
+  };
+};
+
+type CatalogStatus = "loading" | "connected" | "example" | "unavailable";
+
+const exampleServices: Service[] = [
+  { id: "example-cut", name: "Corte tradicional", durationMinutes: 30, priceCents: 4500 },
+  { id: "example-cut-beard", name: "Corte + barba", durationMinutes: 60, priceCents: 7500 },
+  { id: "example-beard", name: "Barba", durationMinutes: 30, priceCents: 3500 },
 ];
-const times = ["09:30", "10:00", "10:30", "11:00", "13:30", "14:00", "15:00", "16:30"];
+const exampleBarbers: Barber[] = [
+  { id: "example-lucas", name: "Lucas" },
+  { id: "example-andre", name: "André" },
+];
+const exampleTimes = ["09:30", "10:00", "10:30", "11:00", "13:30", "14:00", "15:00", "16:30"];
+const catalogApiUrl = process.env.NEXT_PUBLIC_CATALOG_API_URL;
+const timeZone = "America/Sao_Paulo";
+
+function formatPrice(priceCents: number) {
+  return new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+    maximumFractionDigits: 0,
+  }).format(priceCents / 100);
+}
+
+function formatDuration(minutes: number) {
+  if (minutes === 60) return "1 hora";
+  if (minutes > 60 && minutes % 60 === 0) return `${minutes / 60} horas`;
+  return `${minutes} min`;
+}
+
+function getSaoPauloDate(value: Date) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(value);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function makeSaoPauloDate(value: string) {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day, 15));
+}
+
+function getUpcomingDays(): DateChoice[] {
+  const today = getSaoPauloDate(new Date());
+  const [year, month, day] = today.split("-").map(Number);
+  const choices: DateChoice[] = [];
+
+  for (let offset = 0; offset <= 14 && choices.length < 3; offset += 1) {
+    const date = new Date(Date.UTC(year, month - 1, day + offset, 15));
+    const weekday = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(date);
+    if (weekday === "Sun" || weekday === "Mon") continue;
+
+    const value = getSaoPauloDate(date);
+    const title = offset === 0
+      ? "Hoje"
+      : offset === 1
+        ? "Amanhã"
+        : new Intl.DateTimeFormat("pt-BR", { timeZone, weekday: "short" })
+            .format(date)
+            .replace(/\.$/, "");
+    const subtitle = new Intl.DateTimeFormat("pt-BR", {
+      timeZone,
+      day: "2-digit",
+      month: "short",
+    }).format(date).replace(/\.$/, "");
+
+    choices.push({ value, title, subtitle });
+  }
+
+  return choices;
+}
+
+function formatBookingDate(value: string) {
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone,
+    dateStyle: "full",
+    timeStyle: "short",
+  }).format(new Date(value));
+}
+
+function createManagementToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
 export default function DemoPage() {
-  const [service, setService] = useState(services[0].name);
-  const [day, setDay] = useState("Hoje");
+  const [services, setServices] = useState(exampleServices);
+  const [serviceId, setServiceId] = useState(exampleServices[0].id);
+  const [barbers, setBarbers] = useState(exampleBarbers);
+  const [barberId, setBarberId] = useState(exampleBarbers[0].id);
+  const [shopLocation, setShopLocation] = useState("Asa Norte, Brasília");
+  const [catalogStatus, setCatalogStatus] = useState<CatalogStatus>("loading");
+  const [days, setDays] = useState<DateChoice[]>([]);
+  const [selectedDate, setSelectedDate] = useState("");
+  const [availableTimes, setAvailableTimes] = useState(exampleTimes);
   const [time, setTime] = useState<string | null>(null);
+  const [availabilityStatus, setAvailabilityStatus] = useState<"loading" | "ready" | "example" | "unavailable">("loading");
+  const [availabilityRevision, setAvailabilityRevision] = useState(0);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [whatsappConsent, setWhatsappConsent] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [booking, setBooking] = useState<BookingResponse["booking"] | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
+  const [managementToken, setManagementToken] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState("");
 
-  function confirmDemo(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (time && name.trim() && phone.trim()) setConfirmed(true);
+  useEffect(() => {
+    const upcomingDays = getUpcomingDays();
+    setDays(upcomingDays);
+    setSelectedDate(upcomingDays[0]?.value ?? "");
+  }, []);
+
+  useEffect(() => {
+    if (!catalogApiUrl) {
+      setCatalogStatus("example");
+      return;
+    }
+    const apiUrl = catalogApiUrl.replace(/\/$/, "");
+    let isCurrent = true;
+
+    async function loadCatalog() {
+      try {
+        const response = await fetch(`${apiUrl}/api/demo/catalog`, {
+          cache: "no-store",
+          credentials: "omit",
+          mode: "cors",
+          redirect: "error",
+        });
+
+        if (!response.ok) throw new Error("Catalog request failed.");
+
+        const catalog = await response.json() as CatalogResponse;
+        if (
+          !catalog.shop
+          || !Array.isArray(catalog.services)
+          || catalog.services.length === 0
+          || !Array.isArray(catalog.barbers)
+          || catalog.barbers.length === 0
+        ) {
+          throw new Error("Catalog response is invalid.");
+        }
+
+        const catalogServices = catalog.services.map((item) => ({
+          id: item.id,
+          name: item.name,
+          durationMinutes: item.duration_minutes,
+          priceCents: item.price_cents,
+        }));
+
+        if (!isCurrent) return;
+
+        setServices(catalogServices);
+        setBarbers(catalog.barbers);
+        setBarberId((current) =>
+          catalog.barbers.some((item) => item.id === current)
+            ? current
+            : catalog.barbers[0].id,
+        );
+        setServiceId((current) =>
+          catalogServices.some((item) => item.id === current)
+            ? current
+            : catalogServices[0].id,
+        );
+        setShopLocation([catalog.shop.neighborhood, catalog.shop.city].filter(Boolean).join(", "));
+        setCatalogStatus("connected");
+      } catch {
+        if (isCurrent) setCatalogStatus("unavailable");
+      }
+    }
+
+    void loadCatalog();
+    return () => {
+      isCurrent = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (catalogStatus !== "connected" || !catalogApiUrl || !selectedDate) {
+      setAvailableTimes(exampleTimes);
+      setAvailabilityStatus("example");
+      return;
+    }
+
+    const apiUrl = catalogApiUrl.replace(/\/$/, "");
+    const query = new URLSearchParams({ date: selectedDate, serviceId, barberId });
+    const controller = new AbortController();
+    setAvailabilityStatus("loading");
+    setAvailableTimes([]);
+    setTime(null);
+
+    async function loadAvailability() {
+      try {
+        const response = await fetch(`${apiUrl}/api/demo/availability?${query}`, {
+          cache: "no-store",
+          credentials: "omit",
+          mode: "cors",
+          redirect: "error",
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Availability request failed.");
+        const payload = await response.json() as { slots: string[] };
+        const slots = Array.isArray(payload.slots)
+          ? payload.slots.filter((slot) => /^\d{2}:\d{2}$/.test(slot))
+          : [];
+        setAvailableTimes(slots);
+        setTime((current) => current && slots.includes(current) ? current : null);
+        setAvailabilityStatus("ready");
+      } catch {
+        if (!controller.signal.aborted) {
+          setAvailableTimes([]);
+          setTime(null);
+          setAvailabilityStatus("unavailable");
+        }
+      }
+    }
+
+    void loadAvailability();
+    return () => controller.abort();
+  }, [availabilityRevision, barberId, catalogStatus, selectedDate, serviceId]);
+
+  const selectedService = services.find((item) => item.id === serviceId) ?? services[0];
+  const selectedBarber = barbers.find((item) => item.id === barberId) ?? barbers[0];
+  const selectedDay = days.find((item) => item.value === selectedDate);
+  const isConnectedDemo = catalogStatus === "connected";
+  const selectedTimeIsAvailable = !isConnectedDemo
+    || (availabilityStatus === "ready" && time && availableTimes.includes(time));
+  const canConfirm = Boolean(
+    time
+    && selectedDay
+    && selectedService
+    && selectedBarber
+    && whatsappConsent
+    && catalogStatus !== "loading"
+    && selectedTimeIsAvailable
+    && !isSubmitting,
+  );
+
+  function updateSelection(update: () => void) {
+    update();
+    setIdempotencyKey(null);
+    setManagementToken(null);
+    setSubmissionError("");
   }
+
+  async function confirmDemo(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!time || !selectedDay || !selectedService || !selectedBarber || !name.trim() || !phone.trim() || !whatsappConsent) return;
+
+    setSubmissionError("");
+    if (!isConnectedDemo || !catalogApiUrl) {
+      setBooking(null);
+      setConfirmed(true);
+      return;
+    }
+
+    setIsSubmitting(true);
+    const requestKey = idempotencyKey ?? crypto.randomUUID();
+    const requestManagementToken = managementToken ?? createManagementToken();
+    setIdempotencyKey(requestKey);
+    setManagementToken(requestManagementToken);
+
+    try {
+      const response = await fetch(`${catalogApiUrl.replace(/\/$/, "")}/api/demo/bookings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "omit",
+        mode: "cors",
+        redirect: "error",
+        body: JSON.stringify({
+          serviceId,
+          barberId,
+          date: selectedDate,
+          time,
+          name,
+          phone,
+          whatsappConsent,
+          idempotencyKey: requestKey,
+          managementToken: requestManagementToken,
+        }),
+      });
+
+      const payload = await response.json().catch(() => null) as BookingResponse | { error?: string } | null;
+      if (!response.ok || !payload || !("booking" in payload)) {
+        if (response.status === 409) setAvailabilityRevision((current) => current + 1);
+        throw new Error(payload && "error" in payload ? payload.error : "Não foi possível confirmar. Tente novamente.");
+      }
+
+      setBooking(payload.booking);
+      setConfirmed(true);
+    } catch (error) {
+      setSubmissionError(error instanceof Error ? error.message : "Não foi possível confirmar. Tente novamente.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  function resetDemo() {
+    setConfirmed(false);
+    setBooking(null);
+    setTime(null);
+    setName("");
+    setPhone("");
+    setWhatsappConsent(false);
+    setIdempotencyKey(null);
+    setManagementToken(null);
+    setSubmissionError("");
+    setAvailabilityRevision((current) => current + 1);
+  }
+
+  const statusLabel = catalogStatus === "connected"
+    ? "CATÁLOGO SUPABASE"
+    : catalogStatus === "loading"
+      ? "CONECTANDO"
+      : catalogStatus === "unavailable"
+        ? "API INDISPONÍVEL"
+        : "DADOS DE EXEMPLO";
 
   return (
     <main className="demo-page">
       <header className="demo-header container"><Link href="/" className="demo-back">← Voltar</Link><Brand /><span className="demo-header-note">DEMONSTRAÇÃO</span></header>
-      <div className="demo-disclaimer container">Prévia interativa · nenhuma reserva real será criada</div>
+      <div className="demo-disclaimer container"><span>{isConnectedDemo ? "Reservas de teste no Supabase de desenvolvimento · WhatsApp desligado" : "Demonstração sem gravação · nenhuma reserva será salva"}</span><span className={`catalog-status catalog-status-${catalogStatus}`} aria-live="polite">{statusLabel}</span></div>
       <section className="booking-layout container">
-        <div className="booking-copy"><span className="eyebrow">BARBEARIA EXEMPLO · BRASÍLIA</span><h1>Um bom corte<br />começa com<br /><em>um bom horário.</em></h1><p>Escolha o serviço e encontre um horário que encaixe no seu dia. Na versão completa, você também pode marcar pelo WhatsApp.</p><div className="shop-details"><span>⌖ Asa Norte, Brasília</span><span>◷ Ter–Sáb · 09h às 19h</span></div></div>
+        <div className="booking-copy"><span className="eyebrow">BARBEARIA EXEMPLO · BRASÍLIA</span><h1>Um bom corte<br />começa com<br /><em>um bom horário.</em></h1><p>Escolha o serviço e encontre um horário que encaixe no seu dia. Na versão completa, você também pode marcar pelo WhatsApp.</p><div className="shop-details"><span>⌖ {shopLocation || "Brasília"}</span><span>◷ Horários por profissional</span></div></div>
         <form className="booking-card" onSubmit={confirmDemo}>
           {!confirmed ? <>
-            <div className="booking-card-head"><div><span className="eyebrow">AGENDAMENTO ONLINE</span><h2>Escolha seu horário</h2></div><span className="step-count">01 <i>/</i> 03</span></div>
-            <fieldset className="booking-field"><legend>1. Qual serviço?</legend><div className="service-options">{services.map((item) => <button className={`service-option ${service === item.name ? "selected" : ""}`} type="button" aria-pressed={service === item.name} onClick={() => setService(item.name)} key={item.name}><span className="service-radio">{service === item.name ? "●" : "○"}</span><span className="service-info"><b>{item.name}</b><small>{item.duration}</small></span><strong>{item.price}</strong></button>)}</div></fieldset>
-            <fieldset className="booking-field"><legend>2. Quando é melhor?</legend><div className="day-options">{["Hoje", "Amanhã", "Sexta, 2"].map((item) => <button type="button" className={`day-option ${day === item ? "selected" : ""}`} aria-pressed={day === item} onClick={() => { setDay(item); setTime(null); }} key={item}><span>{item}</span><small>{item === "Hoje" ? "29 dez" : item === "Amanhã" ? "30 dez" : "02 jan"}</small></button>)}</div><div className="time-options">{times.map((item) => <button type="button" className={`time-option ${time === item ? "selected" : ""}`} aria-pressed={time === item} onClick={() => setTime(item)} key={item}>{item}</button>)}</div></fieldset>
-            <fieldset className="booking-field customer-fields"><legend>3. Seus dados</legend><label>Seu nome<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Como podemos te chamar?" required /></label><label>WhatsApp<input value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="(61) 99999-9999" inputMode="tel" required /></label><label className="consent"><input type="checkbox" required /><span>Quero receber a confirmação e o lembrete do horário pelo WhatsApp.</span></label></fieldset>
-            <button className="button button-dark booking-submit" disabled={!time}>Confirmar horário <span aria-hidden="true">↗</span></button>
-            <p className="booking-privacy">Ao continuar, você concorda com o uso dos seus dados para este agendamento.</p>
-          </> : <div className="booking-success"><span className="success-check">✓</span><span className="eyebrow">PRÉVIA DE CONFIRMAÇÃO</span><h2>Fechou, {name.split(" ")[0]}.</h2><p>Na versão conectada, sua reserva de <strong>{service}</strong> para <strong>{day.toLowerCase()} às {time}</strong> seria confirmada por WhatsApp.</p><div className="success-detail"><span>WHATSAPP</span><b>{phone}</b></div><div className="success-detail"><span>LEMBRETE</span><b>1 hora antes do horário</b></div><button type="button" className="text-link" onClick={() => { setConfirmed(false); setTime(null); }}>Fazer outra demonstração ↺</button></div>}
+            <div className="booking-card-head"><div><span className="eyebrow">AGENDAMENTO ONLINE</span><h2>Escolha seu horário</h2></div><span className="step-count">01 <i>/</i> 04</span></div>
+            <fieldset className="booking-field">
+              <legend>1. Qual serviço?</legend>
+              <div className="service-options">
+                {services.map((item) => (
+                  <button
+                    className={`service-option ${serviceId === item.id ? "selected" : ""}`}
+                    type="button"
+                    aria-pressed={serviceId === item.id}
+                    onClick={() => { updateSelection(() => setServiceId(item.id)); setTime(null); }}
+                    key={item.id}
+                  >
+                    <span className="service-radio">{serviceId === item.id ? "●" : "○"}</span>
+                    <span className="service-info"><b>{item.name}</b><small>{formatDuration(item.durationMinutes)}</small></span>
+                    <strong>{formatPrice(item.priceCents)}</strong>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="booking-field">
+              <legend>2. Com quem?</legend>
+              <div className="service-options">
+                {barbers.map((item) => (
+                  <button
+                    className={`service-option ${barberId === item.id ? "selected" : ""}`}
+                    type="button"
+                    aria-pressed={barberId === item.id}
+                    onClick={() => { updateSelection(() => setBarberId(item.id)); setTime(null); }}
+                    key={item.id}
+                  >
+                    <span className="service-radio">{barberId === item.id ? "●" : "○"}</span>
+                    <span className="service-info"><b>{item.name}</b><small>Profissional</small></span>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="booking-field">
+              <legend>3. Quando é melhor?</legend>
+              <div className="day-options">
+                {days.map((item) => (
+                  <button
+                    type="button"
+                    className={`day-option ${selectedDate === item.value ? "selected" : ""}`}
+                    aria-pressed={selectedDate === item.value}
+                    onClick={() => updateSelection(() => { setSelectedDate(item.value); setTime(null); })}
+                    key={item.value}
+                  >
+                    <span>{item.title}</span><small>{item.subtitle}</small>
+                  </button>
+                ))}
+              </div>
+              <div className="time-options">
+                {availableTimes.map((item) => (
+                  <button
+                    type="button"
+                    className={`time-option ${time === item ? "selected" : ""}`}
+                    aria-pressed={time === item}
+                    onClick={() => updateSelection(() => setTime(item))}
+                    key={item}
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+              {isConnectedDemo && availabilityStatus === "loading" && <p className="booking-inline-message" aria-live="polite">Buscando horários disponíveis…</p>}
+              {isConnectedDemo && availabilityStatus === "unavailable" && <p className="booking-inline-message" role="status">Não foi possível consultar a agenda. Tente novamente.</p>}
+              {isConnectedDemo && availabilityStatus === "ready" && availableTimes.length === 0 && <p className="booking-inline-message" role="status">Não há horários livres para esse profissional nesta data.</p>}
+            </fieldset>
+            <fieldset className="booking-field customer-fields">
+              <legend>4. Seus dados</legend>
+              <label>Seu nome<input value={name} onChange={(event) => { setName(event.target.value); setIdempotencyKey(null); setManagementToken(null); }} placeholder="Como podemos te chamar?" maxLength={80} autoComplete="name" required /></label>
+              <label>WhatsApp<input value={phone} onChange={(event) => { setPhone(event.target.value); setIdempotencyKey(null); setManagementToken(null); }} placeholder="(61) 99999-9999" inputMode="tel" autoComplete="tel" maxLength={24} required /></label>
+              <label className="consent"><input type="checkbox" checked={whatsappConsent} onChange={(event) => { setWhatsappConsent(event.target.checked); setIdempotencyKey(null); setManagementToken(null); }} required /><span>{isConnectedDemo ? "Aceito salvar meu contato no banco de desenvolvimento e receber um link privado para gerenciar a reserva e futuros lembretes pelo WhatsApp." : "Quero receber a confirmação e o lembrete do horário pelo WhatsApp."}</span></label>
+            </fieldset>
+            {submissionError && <p className="booking-inline-message" role="alert">{submissionError}</p>}
+            <button className="button button-dark booking-submit" disabled={!canConfirm} type="submit">{isSubmitting ? "Confirmando…" : "Confirmar horário"} <span aria-hidden="true">↗</span></button>
+            <p className="booking-privacy">{isConnectedDemo ? "Seu contato será salvo no Supabase de desenvolvimento. O link de gerenciamento dá acesso a esta reserva; nenhuma mensagem será enviada." : "Esta demonstração usa dados de exemplo e não grava suas informações."}</p>
+          </> : <div className="booking-success"><span className="success-check">✓</span><span className="eyebrow">{booking ? "RESERVA DE TESTE CONFIRMADA" : "PRÉVIA DE CONFIRMAÇÃO"}</span><h2>Fechou, {name.split(" ")[0]}.</h2>{booking ? <><p><strong>{booking.serviceName}</strong> com <strong>{booking.barberName}</strong> ficou reservado para <strong>{formatBookingDate(booking.startsAt)}</strong>.</p><div className="success-detail"><span>REFERÊNCIA</span><b>{booking.id.slice(0, 8).toUpperCase()}</b></div><div className="success-detail"><span>WHATSAPP</span><b>Nenhuma mensagem foi enviada</b></div><div className="success-detail"><span>GERENCIAR</span><a className="booking-manage-link" href={`/demo/#manage=${booking.managementToken}`}>Abrir link privado ↗</a></div><p className="booking-privacy">Guarde este link. Quem tiver acesso pode consultar, remarcar ou cancelar a reserva.</p></> : <><p>Na versão conectada, sua reserva de <strong>{selectedService?.name}</strong> com <strong>{selectedBarber?.name}</strong> para <strong>{selectedDay?.title.toLowerCase()} às {time}</strong> seria confirmada por WhatsApp.</p><div className="success-detail"><span>WHATSAPP</span><b>{phone}</b></div><div className="success-detail"><span>LEMBRETE</span><b>1 hora antes do horário</b></div></>}<button type="button" className="text-link" onClick={resetDemo}>Fazer outra demonstração ↺</button></div>}
         </form>
       </section>
-      <footer className="demo-footer container"><span>Prévia DigiBarber</span><span>Esta tela usa dados de exemplo e não reserva horários.</span><Link href="/">Conhecer o DigiBarber ↗</Link></footer>
+      {catalogApiUrl && <BookingManager apiUrl={catalogApiUrl} />}
+      <footer className="demo-footer container"><span>Prévia DigiBarber</span><span>{isConnectedDemo ? "Horários e reservas de teste usam o Supabase · WhatsApp ainda não envia mensagens." : "Serviços de exemplo · nenhuma reserva foi gravada."}</span><Link href="/">Conhecer o DigiBarber ↗</Link></footer>
     </main>
   );
 }

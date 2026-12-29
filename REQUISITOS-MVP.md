@@ -2,7 +2,7 @@
 
 **Data:** 29/12/2026
 
-**Status:** proposta inicial para revisar antes da implementação.
+**Status:** MVP em implementação; catálogo, reservas, autoatendimento, agenda da equipe e agendamento persistente de lembretes funcionam no ambiente de desenvolvimento. O envio de WhatsApp ainda não está configurado.
 
 **Escopo:** MVP de agenda online e atendimento por WhatsApp para barbearias.
 
@@ -78,7 +78,8 @@ Google Calendar pode entrar depois como espelho opcional. Não será a fonte da 
 | --- | --- | --- |
 | Interface | Next.js, React e TypeScript | Mesma linguagem e base já usadas no DigiBusca. |
 | API e regras | Node.js e TypeScript | Reaproveita organização de rotas, validações e serviços do DigiBusca. |
-| Banco | PostgreSQL | Mantém transações, consultas de agenda e compatibilidade com `pg`. |
+| Banco de desenvolvimento | Supabase PostgreSQL | Mantém PostgreSQL gerenciado; políticas RLS controlam o acesso ao catálogo demonstrativo. |
+| API de desenvolvimento | API Node local com `pg` | A API lê o catálogo e pode executar somente funções SQL fechadas para disponibilidade e reserva; não tem escrita direta e o navegador nunca recebe a senha do banco. |
 | Login da equipe | Firebase Authentication | Reaproveita a tecnologia existente; idealmente em projeto Firebase separado do DigiBusca. |
 | IA | Adaptador e provedores já usados no DigiBusca | Não precisamos criar um novo motor de IA; precisamos adicionar ferramentas de agenda e regras determinísticas. |
 | WhatsApp | WhatsApp Business Platform Cloud API, oficial da Meta | Receber mensagens por webhook e responder pelo número comercial da barbearia. |
@@ -86,15 +87,19 @@ Google Calendar pode entrar depois como espelho opcional. Não será a fonte da 
 | Implantação | Em aberto | Escolher a hospedagem de produção após comparar custo, capacidade, backups e operação. O Compose atual é somente para desenvolvimento local. |
 | Tarefas em segundo plano | Fila durável baseada em PostgreSQL | Confirmações, lembretes e tentativas de envio podem sobreviver a reinícios do app. |
 
-### Opções de banco e hospedagem
+### Banco e hospedagem
 
-**Opção gerenciada a avaliar:** Prisma Postgres Free. É PostgreSQL padrão, funciona com o cliente `pg` e declara não ter cold starts. O Free inclui 2 GB e 200 mil operações SQL mensais. Ao esgotar a cota, novas consultas param até a renovação; o plano também não inclui backups diários. Pode servir para validar o MVP, com limites, custos e backup documentados. Nenhum fornecedor ou plano foi escolhido.
+**Desenvolvimento:** o DigiBarber usa o projeto Supabase DigiBarber-dev, na região de São Paulo. A API local conecta pelo Session Pooler com o role digibarber_catalog_reader. Esse role pode consultar somente as tabelas do catálogo e executar apenas funções fechadas de disponibilidade, reserva e autoatendimento por token. Não pode consultar a tabela de reservas nem gravar diretamente nela. A tabela de reservas tem RLS habilitada e não expõe políticas a anon ou authenticated. A senha fica em DATABASE_URL no .env local ignorado pelo Git; Compose passa essa variável apenas ao serviço da API. O navegador não recebe senha, chave secreta nem chave de banco.
 
-**Desenvolvimento local:** o `compose.yaml` inicia um PostgreSQL em container com volume persistente e acesso pelo localhost. A prévia atual não se conecta ao banco; ele fica como base local para a API futura. Esse Compose não configura banco nem hospedagem de produção.
+**Reservas de desenvolvimento:** a demonstração local salva reservas de teste no Supabase e o PostgreSQL serializa tentativas para impedir horários sobrepostos para o mesmo profissional. A operação está limitada à barbearia fictícia, a dois profissionais e aos expedientes iniciais cadastrados no banco (terça a sábado, 09h30–12h e 13h30–19h), servidos pela API local. Cada reserva pode ser consultada, remarcada ou cancelada com um token aleatório de 256 bits. O servidor guarda somente o hash SHA-256 do token; o token é entregue uma vez no fragmento de um link privado e não aparece em logs HTTP. O acesso de alteração vale até o início do horário, e as funções SQL expõem somente os dados mínimos da reserva. O painel da equipe autentica usuários pelo Firebase e permite consultar a agenda, cancelar reservas e editar expedientes. Para cada reserva confirmada com consentimento, uma tabela privada agenda um lembrete uma hora antes; cancelamentos e remarcações atualizam esse registro automaticamente. O dispatcher e o envio pelo WhatsApp ainda não existem. Continue usando dados fictícios até definir retenção e privacidade para produção.
+
+**Lançamento público:** reservas públicas ainda não são aceitas. Antes de publicar uma API, será necessário implementar autenticação, validação de abuso, permissões por barbearia, horários configuráveis e segurança operacional adequada.
+
+**Produção:** o banco e a hospedagem de produção seguem em aberto. Antes de guardar dados reais, revisar plano, backups, recuperação, custos e monitoramento do projeto Supabase.
+
+**Desenvolvimento local:** o Compose executa Next.js e a API. O banco fica no Supabase, sem um PostgreSQL local duplicado; a API aceita conexão do host apenas por `127.0.0.1`.
 
 **Possibilidade futura de auto-hospedagem:** a VPS do DigiBusca pode ser avaliada se houver interesse em compartilhá-la com o DigiBarber. Não existe VPS própria do DigiBarber, e essa opção não está decidida. Antes de considerar o compartilhamento, será necessário conferir RAM, CPU, disco, backups, custos e impacto nos serviços existentes.
-
-**Supabase Free:** não foi selecionado. Projetos gratuitos podem ter limites de uso e pausa por inatividade; revisar as condições atuais e os custos antes de comparar provedores.
 
 ## Reuso do DigiBusca
 
