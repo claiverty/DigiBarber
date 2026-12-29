@@ -70,7 +70,7 @@ O Compose também prepara a Evolution API v2.4.0, com PostgreSQL e Redis separad
 
 O painel `/equipe/` mostra a conexão no cartão “WhatsApp pela Evolution API”. Só a conta proprietária pode gerar o QR. No celular, use WhatsApp → Dispositivos conectados → Conectar dispositivo. A tela não envia mensagens de teste.
 
-A versão v2.4.0 exige ativação inicial pelo Manager antes de liberar as rotas. Abra `http://127.0.0.1:8080/manager/login`, use o valor de `EVOLUTION_API_KEY` guardado no `.env` local como chave global e conclua o registro com a Evolution Foundation. Depois, atualize a página da equipe e gere o QR. A chave técnica e a senha do banco ficam no `.env`, ignorado pelo Git. O QR é temporário e só aparece para a sessão autenticada do proprietário.
+A versão v2.4.0 exige ativação antes de liberar as rotas. Se `EVOLUTION_OPERATOR_EMAIL` já estiver registrado na Evolution Foundation, o serviço tenta ativar a instância ao iniciar; caso contrário, abra `http://127.0.0.1:8080/manager/login`, use `EVOLUTION_API_KEY` do `.env` como chave global e conclua o registro. Depois, atualize a página da equipe e gere o QR. As chaves ficam no `.env`, ignorado pelo Git. O QR é temporário e só aparece para a sessão autenticada do proprietário.
 
 Este projeto usa a integração `WHATSAPP-BAILEYS` da Evolution API. Ela vincula uma sessão do WhatsApp Web por QR e tem limitações diferentes da WhatsApp Business Cloud API. Para produção, ainda será necessário escolher a hospedagem, planejar disponibilidade contínua e revisar os termos e requisitos aplicáveis ao número conectado.
 
