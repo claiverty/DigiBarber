@@ -78,8 +78,9 @@ Cada push na branch `main` gera o site estático a partir de `frontend/` e publi
 - [x] API local de catálogo e disponibilidade, sem credenciais no navegador.
 - [x] Reservas de teste persistidas no Supabase com proteção contra horários sobrepostos.
 - [x] Consulta, remarcação e cancelamento por link privado de acesso.
+- [x] Escolha de profissional e disponibilidade individual, usando expediente inicial cadastrado no Supabase.
 - [ ] Autenticação da equipe.
-- [ ] Cadastro de equipe, expediente configurável e painel de agenda.
+- [ ] Edição de equipe e expediente pelo painel de agenda.
 - [ ] Integração oficial e onboarding dos números do WhatsApp.
 - [ ] Lembretes persistentes de uma hora antes.
 

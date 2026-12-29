@@ -2,7 +2,7 @@
 
 **Data:** 29/12/2026
 
-**Status:** base inicial em implementação; Supabase escolhido para o banco de desenvolvimento.
+**Status:** MVP em implementação; catálogo, reservas e autoatendimento de reservas funcionam no ambiente de desenvolvimento.
 
 **Escopo:** MVP de agenda online e atendimento por WhatsApp para barbearias.
 
@@ -91,7 +91,7 @@ Google Calendar pode entrar depois como espelho opcional. Não será a fonte da 
 
 **Desenvolvimento:** o DigiBarber usa o projeto Supabase DigiBarber-dev, na região de São Paulo. A API local conecta pelo Session Pooler com o role digibarber_catalog_reader. Esse role pode consultar somente as tabelas do catálogo e executar apenas funções fechadas de disponibilidade, reserva e autoatendimento por token. Não pode consultar a tabela de reservas nem gravar diretamente nela. A tabela de reservas tem RLS habilitada e não expõe políticas a anon ou authenticated. A senha fica em DATABASE_URL no .env local ignorado pelo Git; Compose passa essa variável apenas ao serviço da API. O navegador não recebe senha, chave secreta nem chave de banco.
 
-**Reservas de desenvolvimento:** a demonstração local salva reservas de teste no Supabase e o PostgreSQL serializa tentativas para impedir horários sobrepostos. A operação está limitada à barbearia fictícia, aos horários fixos e à API local. Cada reserva pode ser consultada, remarcada ou cancelada com um token aleatório de 256 bits. O servidor guarda somente o hash SHA-256 do token; o token é entregue uma vez no fragmento de um link privado e não aparece em logs HTTP. O acesso de alteração vale até o início do horário, e as funções SQL expõem somente os dados mínimos da reserva. O WhatsApp não envia mensagens. Continue usando dados fictícios até definir retenção e privacidade para produção.
+**Reservas de desenvolvimento:** a demonstração local salva reservas de teste no Supabase e o PostgreSQL serializa tentativas para impedir horários sobrepostos para o mesmo profissional. A operação está limitada à barbearia fictícia, a dois profissionais e aos expedientes iniciais cadastrados no banco (terça a sábado, 09h30–12h e 13h30–19h), servidos pela API local. Cada reserva pode ser consultada, remarcada ou cancelada com um token aleatório de 256 bits. O servidor guarda somente o hash SHA-256 do token; o token é entregue uma vez no fragmento de um link privado e não aparece em logs HTTP. O acesso de alteração vale até o início do horário, e as funções SQL expõem somente os dados mínimos da reserva. Ainda não há painel para editar profissionais ou expediente, e o WhatsApp não envia mensagens. Continue usando dados fictícios até definir retenção e privacidade para produção.
 
 **Lançamento público:** reservas públicas ainda não são aceitas. Antes de publicar uma API, será necessário implementar autenticação, validação de abuso, permissões por barbearia, horários configuráveis e segurança operacional adequada.
 

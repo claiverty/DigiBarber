@@ -86,6 +86,8 @@ function getBookingPayload(row) {
     id: row.booking_id,
     serviceId: row.service_id,
     serviceName: row.service_name,
+    barberId: row.barber_id,
+    barberName: row.barber_name,
     startsAt: row.starts_at,
     endsAt: row.ends_at,
     status: row.status,
@@ -190,6 +192,13 @@ const server = createServer(async (request, response) => {
          order by sort_order`,
         [shop.id],
       );
+      const barberResult = await pool.query(
+        `select id, name
+         from public.barbers
+         where barbershop_id = $1 and is_active = true
+         order by sort_order, name`,
+        [shop.id],
+      );
 
       sendJson(response, 200, {
         shop: {
@@ -197,6 +206,7 @@ const server = createServer(async (request, response) => {
           neighborhood: shop.neighborhood,
         },
         services: serviceResult.rows,
+        barbers: barberResult.rows,
       });
     } catch {
       sendJson(response, 503, { error: "Não foi possível carregar o catálogo." });
@@ -212,15 +222,20 @@ const server = createServer(async (request, response) => {
 
     const bookingDate = requestUrl.searchParams.get("date");
     const serviceId = requestUrl.searchParams.get("serviceId");
-    if (!isCalendarDate(bookingDate) || !uuidPattern.test(serviceId ?? "")) {
-      sendJson(response, 400, { error: "Data ou serviço inválido." });
+    const barberId = requestUrl.searchParams.get("barberId");
+    if (
+      !isCalendarDate(bookingDate)
+      || !uuidPattern.test(serviceId ?? "")
+      || !uuidPattern.test(barberId ?? "")
+    ) {
+      sendJson(response, 400, { error: "Data, serviço ou profissional inválido." });
       return;
     }
 
     try {
       const result = await pool.query(
-        "select slot from public.get_demo_availability($1::date, $2::uuid)",
-        [bookingDate, serviceId],
+        "select slot from public.get_demo_availability($1::date, $2::uuid, $3::uuid)",
+        [bookingDate, serviceId, barberId],
       );
       sendJson(response, 200, { slots: result.rows.map((row) => row.slot.slice(0, 5)) });
     } catch {
@@ -239,6 +254,7 @@ const server = createServer(async (request, response) => {
       const body = await readJson(request);
       const bookingDate = body?.date;
       const serviceId = body?.serviceId;
+      const barberId = body?.barberId;
       const startTime = body?.time;
       const customerName = typeof body?.name === "string" ? body.name.trim() : "";
       const customerPhone = typeof body?.phone === "string" ? body.phone.replace(/\D/g, "") : "";
@@ -247,6 +263,7 @@ const server = createServer(async (request, response) => {
 
       if (
         !uuidPattern.test(serviceId ?? "")
+        || !uuidPattern.test(barberId ?? "")
         || !isCalendarDate(bookingDate)
         || !isClockTime(startTime)
         || customerName.length < 2
@@ -263,12 +280,14 @@ const server = createServer(async (request, response) => {
       }
 
       const result = await pool.query(
-        `select booking_id, service_id, service_name, starts_at, ends_at
+        `select booking_id, service_id, service_name, barber_id, barber_name, starts_at, ends_at
          from public.create_demo_booking(
-           $1::uuid, $2::date, $3::time, $4::text, $5::text, $6::boolean, $7::uuid, $8::bytea
+           $1::uuid, $2::uuid, $3::date, $4::time, $5::text, $6::text,
+           $7::boolean, $8::uuid, $9::bytea
          )`,
         [
           serviceId,
+          barberId,
           bookingDate,
           startTime,
           customerName,
@@ -289,6 +308,8 @@ const server = createServer(async (request, response) => {
           id: booking.booking_id,
           serviceId: booking.service_id,
           serviceName: booking.service_name,
+          barberId: booking.barber_id,
+          barberName: booking.barber_name,
           startsAt: booking.starts_at,
           endsAt: booking.ends_at,
           managementToken,
@@ -300,7 +321,7 @@ const server = createServer(async (request, response) => {
         return;
       }
       if (error.code === "22023") {
-        sendJson(response, 400, { error: "Confira o serviço, horário e dados informados." });
+        sendJson(response, 400, { error: "Confira serviço, profissional, horário e dados informados." });
         return;
       }
       if (error.code === "P0001" && error.message === "slot_unavailable") {
@@ -327,7 +348,8 @@ const server = createServer(async (request, response) => {
       }
 
       const result = await pool.query(
-        `select booking_id, service_id, service_name, starts_at, ends_at, status
+        `select booking_id, service_id, service_name, barber_id, barber_name,
+                starts_at, ends_at, status
          from public.get_demo_booking($1::bytea)`,
         [hashManagementToken(managementToken)],
       );
@@ -363,7 +385,8 @@ const server = createServer(async (request, response) => {
       }
 
       const result = await pool.query(
-        `select booking_id, service_id, service_name, starts_at, ends_at, status
+        `select booking_id, service_id, service_name, barber_id, barber_name,
+                starts_at, ends_at, status
          from public.cancel_demo_booking($1::bytea)`,
         [hashManagementToken(managementToken)],
       );
@@ -409,7 +432,8 @@ const server = createServer(async (request, response) => {
       }
 
       const result = await pool.query(
-        `select booking_id, service_id, service_name, starts_at, ends_at, status
+        `select booking_id, service_id, service_name, barber_id, barber_name,
+                starts_at, ends_at, status
          from public.reschedule_demo_booking($1::bytea, $2::date, $3::time)`,
         [hashManagementToken(managementToken), bookingDate, startTime],
       );

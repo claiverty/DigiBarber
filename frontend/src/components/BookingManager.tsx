@@ -6,6 +6,8 @@ type ManagedBooking = {
   id: string;
   serviceId: string;
   serviceName: string;
+  barberId: string;
+  barberName: string;
   startsAt: string;
   endsAt: string;
   status: "confirmed" | "cancelled";
@@ -148,6 +150,7 @@ export default function BookingManager({ apiUrl }: { apiUrl?: string }) {
     const query = new URLSearchParams({
       date: rescheduleDate,
       serviceId: booking.serviceId,
+      barberId: booking.barberId,
     });
     setAvailabilityPending(true);
     setAvailabilityError("");
@@ -180,7 +183,7 @@ export default function BookingManager({ apiUrl }: { apiUrl?: string }) {
 
     void loadAvailability();
     return () => controller.abort();
-  }, [apiBase, booking?.serviceId, booking?.startsAt, booking?.status, rescheduleDate]);
+  }, [apiBase, booking?.barberId, booking?.serviceId, booking?.startsAt, booking?.status, rescheduleDate]);
 
   async function submitLookup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -279,6 +282,7 @@ export default function BookingManager({ apiUrl }: { apiUrl?: string }) {
               <div>
                 <span className="eyebrow">REFERÊNCIA {booking.id.slice(0, 8).toUpperCase()}</span>
                 <h3>{booking.serviceName}</h3>
+                <p>Com {booking.barberName}</p>
                 <p>{formatBookingDate(booking.startsAt)}</p>
               </div>
               <span className={`booking-manager-status ${booking.status}`}>
