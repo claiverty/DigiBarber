@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import Brand from "@/components/Brand";
-import { supabase } from "@/lib/supabase";
 
 type Service = {
   name: string;
@@ -11,11 +10,24 @@ type Service = {
   priceCents: number;
 };
 
+type CatalogResponse = {
+  shop: {
+    city: string | null;
+    neighborhood: string | null;
+  };
+  services: Array<{
+    name: string;
+    duration_minutes: number;
+    price_cents: number;
+  }>;
+};
+
 const exampleServices: Service[] = [
   { name: "Corte tradicional", durationMinutes: 30, priceCents: 4500 },
   { name: "Corte + barba", durationMinutes: 60, priceCents: 7500 },
   { name: "Barba", durationMinutes: 30, priceCents: 3500 },
 ];
+const catalogApiUrl = process.env.NEXT_PUBLIC_CATALOG_API_URL;
 const times = ["09:30", "10:00", "10:30", "11:00", "13:30", "14:00", "15:00", "16:30"];
 
 function formatPrice(priceCents: number) {
@@ -44,55 +56,50 @@ export default function DemoPage() {
   const [confirmed, setConfirmed] = useState(false);
 
   useEffect(() => {
-    const client = supabase;
-    if (!client) {
+    if (!catalogApiUrl) {
       setCatalogStatus("example");
       return;
     }
+    const apiUrl = catalogApiUrl;
 
     let isCurrent = true;
 
     async function loadCatalog() {
-      const { data: shop, error: shopError } = await client!
-        .from("barbershops")
-        .select("id, city, neighborhood")
-        .eq("slug", "barbearia-exemplo")
-        .eq("is_active", true)
-        .maybeSingle();
+      try {
+        const baseUrl = apiUrl.replace(/\/$/, "");
+        const response = await fetch(`${baseUrl}/api/demo/catalog`, {
+          cache: "no-store",
+          credentials: "omit",
+          mode: "cors",
+          redirect: "error",
+        });
 
-      if (shopError || !shop) {
+        if (!response.ok) throw new Error("Catalog request failed.");
+
+        const catalog = await response.json() as CatalogResponse;
+        if (!catalog.shop || !Array.isArray(catalog.services) || catalog.services.length === 0) {
+          throw new Error("Catalog response is invalid.");
+        }
+
+        const catalogServices = catalog.services.map((item) => ({
+          name: item.name,
+          durationMinutes: item.duration_minutes,
+          priceCents: item.price_cents,
+        }));
+
+        if (!isCurrent) return;
+
+        setServices(catalogServices);
+        setService((current) =>
+          catalogServices.some((item) => item.name === current)
+            ? current
+            : catalogServices[0].name,
+        );
+        setShopLocation([catalog.shop.neighborhood, catalog.shop.city].filter(Boolean).join(", "));
+        setCatalogStatus("connected");
+      } catch {
         if (isCurrent) setCatalogStatus("unavailable");
-        return;
       }
-
-      const { data, error } = await client!
-        .from("services")
-        .select("name, duration_minutes, price_cents")
-        .eq("barbershop_id", shop.id)
-        .eq("is_active", true)
-        .order("sort_order");
-
-      if (error || !data?.length) {
-        if (isCurrent) setCatalogStatus("unavailable");
-        return;
-      }
-
-      if (!isCurrent) return;
-
-      const catalogServices = data.map((item) => ({
-        name: item.name,
-        durationMinutes: item.duration_minutes,
-        priceCents: item.price_cents,
-      }));
-
-      setServices(catalogServices);
-      setService((current) =>
-        catalogServices.some((item) => item.name === current)
-          ? current
-          : catalogServices[0].name,
-      );
-      setShopLocation([shop.neighborhood, shop.city].filter(Boolean).join(", "));
-      setCatalogStatus("connected");
     }
 
     void loadCatalog();

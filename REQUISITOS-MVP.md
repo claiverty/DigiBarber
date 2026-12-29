@@ -79,7 +79,7 @@ Google Calendar pode entrar depois como espelho opcional. Não será a fonte da 
 | Interface | Next.js, React e TypeScript | Mesma linguagem e base já usadas no DigiBusca. |
 | API e regras | Node.js e TypeScript | Reaproveita organização de rotas, validações e serviços do DigiBusca. |
 | Banco de desenvolvimento | Supabase PostgreSQL | Mantém PostgreSQL gerenciado; políticas RLS controlam o acesso ao catálogo demonstrativo. |
-| Acesso de desenvolvimento | Supabase Data API com chave publicável | O navegador só pode ler barbearias e serviços ativos; tabelas de reserva e dados pessoais ainda não existem. |
+| API de desenvolvimento | API Node local com `pg` | A API usa um role Postgres próprio, sem escrita e sem `BYPASSRLS`; o navegador nunca recebe a senha do banco. |
 | Login da equipe | Firebase Authentication | Reaproveita a tecnologia existente; idealmente em projeto Firebase separado do DigiBusca. |
 | IA | Adaptador e provedores já usados no DigiBusca | Não precisamos criar um novo motor de IA; precisamos adicionar ferramentas de agenda e regras determinísticas. |
 | WhatsApp | WhatsApp Business Platform Cloud API, oficial da Meta | Receber mensagens por webhook e responder pelo número comercial da barbearia. |
@@ -89,13 +89,13 @@ Google Calendar pode entrar depois como espelho opcional. Não será a fonte da 
 
 ### Banco e hospedagem
 
-**Desenvolvimento:** o DigiBarber usa o projeto Supabase `DigiBarber-dev`, na região de São Paulo. A prévia local acessa o catálogo fictício de serviços pela chave publicável e por políticas RLS que permitem somente `SELECT` de barbearias e serviços ativos. Não há chave `service_role`, senha do banco, escrita pública ou dados pessoais no navegador.
+**Desenvolvimento:** o DigiBarber usa o projeto Supabase `DigiBarber-dev`, na região de São Paulo. A API local conecta pelo Session Pooler com o role `digibarber_catalog_reader`. Esse role pode executar somente `SELECT` nas tabelas do catálogo e está sujeito a RLS para linhas ativas. Sua senha fica em `DATABASE_URL` no `.env` local ignorado pelo Git; Compose passa essa variável apenas ao serviço da API. O navegador não recebe senha, chave secreta nem chave de banco.
 
-**Reservas reais:** ainda não são aceitas. Antes de criar reservas, será necessário implementar uma API de servidor, validar autenticação e abuso, limitar permissões por barbearia e proteger conflitos de horário no PostgreSQL.
+**Reservas reais:** ainda não são aceitas. A API atual só consulta o catálogo de demonstração e está limitada a localhost. Antes de publicar uma API ou criar reservas, será necessário implementar autenticação, validação de abuso, permissões por barbearia e proteção contra conflitos de horário no PostgreSQL.
 
 **Produção:** o banco e a hospedagem de produção seguem em aberto. Antes de guardar dados reais, revisar plano, backups, recuperação, custos e monitoramento do projeto Supabase.
 
-**Desenvolvimento local:** o Compose executa somente o Next.js. O catálogo fica no Supabase, sem um PostgreSQL local duplicado.
+**Desenvolvimento local:** o Compose executa Next.js e a API. O banco fica no Supabase, sem um PostgreSQL local duplicado; a API aceita conexão do host apenas por `127.0.0.1`.
 
 **Possibilidade futura de auto-hospedagem:** a VPS do DigiBusca pode ser avaliada se houver interesse em compartilhá-la com o DigiBarber. Não existe VPS própria do DigiBarber, e essa opção não está decidida. Antes de considerar o compartilhamento, será necessário conferir RAM, CPU, disco, backups, custos e impacto nos serviços existentes.
 

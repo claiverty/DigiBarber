@@ -6,7 +6,7 @@ O DigiBarber está começando como uma prévia de interface. A meta do produto �
 
 ## Prévia publicada
 
-O GitHub Pages publica a interface demonstrativa do projeto. No desenvolvimento local, `/demo` lê o catálogo fictício de serviços do Supabase. A reserva continua simulada: nenhum dado pessoal é gravado e nenhuma mensagem é enviada. O site público usa os dados de exemplo incluídos na interface.
+O GitHub Pages publica a interface demonstrativa do projeto. No desenvolvimento local, `/demo` lê o catálogo fictício por uma API local com um usuário Postgres de leitura restrita. A reserva continua simulada: nenhum dado pessoal é gravado e nenhuma mensagem é enviada. O site público usa os dados de exemplo incluídos na interface.
 
 ## Escopo do produto
 
@@ -31,30 +31,40 @@ O levantamento detalhado está em [`REQUISITOS-MVP.md`](./REQUISITOS-MVP.md).
 
 ## Rodar a prévia localmente
 
-Requer Node.js 24.12 ou superior. Copie o exemplo e substitua os placeholders pela URL do projeto e pela chave publicável em Supabase → Project Settings → API Keys. A chave publicável só tem leitura nas tabelas demonstrativas por causa das políticas RLS.
+Requer Node.js 24.12 ou superior. A API local usa `DATABASE_URL`, uma credencial exclusiva de leitura guardada no `.env` ignorado pelo Git. O valor nunca é passado ao Next.js nem ao navegador. O `.env.example` mostra o formato sem conter a senha real.
 
 ```bash
-cp .env.example frontend/.env.local
+cp .env.example .env
+cp frontend/.env.example frontend/.env.local
 npm --prefix frontend ci
-npm --prefix frontend run dev
+npm --prefix backend ci
 ```
 
-Abra `http://localhost:3000`.
+Rode cada serviço em um terminal:
+
+```bash
+npm --prefix backend run dev
+npm --prefix frontend run dev -- --port 3002
+```
+
+Abra `http://localhost:3002`. A API exige a senha do role de leitura no `DATABASE_URL`; defina a senha no Dashboard do Supabase e use a mesma no `.env`. Não copie essa senha para `frontend/.env.local`.
 
 ## Ambiente local com Docker
 
-O Compose inicia somente o Next.js em modo de desenvolvimento. Os dados de catálogo vêm do projeto de desenvolvimento no Supabase; não há um banco PostgreSQL local duplicado. Configure o `.env` com a URL e a chave publicável antes de iniciar.
+O Compose inicia o Next.js e uma API local. A API recebe `DATABASE_URL`; o contêiner do frontend recebe apenas a URL pública da API. Os dois serviços publicam portas somente em `127.0.0.1`. Não há um banco PostgreSQL local duplicado.
 
 ```bash
 cp .env.example .env
 docker compose up --build
 ```
 
-Abra `http://localhost:3000`. Para parar o serviço, use `docker compose down`.
+Abra `http://localhost:3000`. A API fica em `http://127.0.0.1:3004`; para parar os serviços, use `docker compose down`.
+
+As migrations em `supabase/migrations/` criam o catálogo e a role restrita. A senha da role não fica em migration: defina uma senha forte no SQL Editor do Supabase e guarde a mesma apenas em `DATABASE_URL` dentro do `.env`.
 
 ## Deploy
 
-Cada push na branch `main` gera o site estático a partir de `frontend/` e publica a prévia no GitHub Pages. Esse deploy não hospeda o backend nem configura reservas ou webhooks do WhatsApp; a demonstração publicada usa o catálogo de exemplo embutido.
+Cada push na branch `main` gera o site estático a partir de `frontend/` e publica a prévia no GitHub Pages. Esse deploy não hospeda a API nem configura reservas ou webhooks do WhatsApp; a demonstração publicada usa o catálogo de exemplo embutido. A senha do banco não entra no build público.
 
 ## Status
 
@@ -62,8 +72,8 @@ Cada push na branch `main` gera o site estático a partir de `frontend/` e publi
 - [x] Fluxo demonstrativo de agendamento.
 - [x] Requisitos do MVP.
 - [x] Publicação automática da prévia pelo GitHub Actions.
-- [x] Banco Supabase de desenvolvimento com RLS e catálogo de exemplo somente para leitura.
-- [x] Demonstração local conectada ao catálogo do Supabase.
+- [x] Banco Supabase de desenvolvimento com RLS e role Postgres de leitura restrita.
+- [x] API local de catálogo ligada à demonstração, sem credenciais no navegador.
 - [ ] Autenticação da equipe.
 - [ ] Agenda persistente e proteção contra horários duplicados.
 - [ ] Integração oficial e onboarding dos números do WhatsApp.

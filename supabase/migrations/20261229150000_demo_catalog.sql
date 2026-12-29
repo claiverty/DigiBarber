@@ -28,33 +28,6 @@ create index if not exists services_public_catalog_idx
 alter table public.barbershops enable row level security;
 alter table public.services enable row level security;
 
-drop policy if exists "Public can read active barbershops" on public.barbershops;
-create policy "Public can read active barbershops"
-  on public.barbershops
-  for select
-  to anon
-  using (is_active);
-
-drop policy if exists "Public can read active services" on public.services;
-create policy "Public can read active services"
-  on public.services
-  for select
-  to anon
-  using (
-    is_active
-    and exists (
-      select 1
-      from public.barbershops
-      where barbershops.id = services.barbershop_id
-        and barbershops.is_active
-    )
-  );
-
-revoke all on table public.barbershops from anon, authenticated;
-revoke all on table public.services from anon, authenticated;
-grant select on table public.barbershops to anon;
-grant select on table public.services to anon;
-
 insert into public.barbershops (slug, name, city, neighborhood, timezone, is_active)
 values (
   'barbearia-exemplo',
