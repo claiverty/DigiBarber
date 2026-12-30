@@ -619,13 +619,14 @@ const server = createServer(async (request, response) => {
     try {
       const member = await verifyTeamIdentity(request);
       const result = await pool.query(
-        "select * from public.get_demo_team_services($1)",
+        "select * from public.get_demo_team_service_catalog($1)",
         [member.email],
       );
       sendJson(response, 200, {
         services: result.rows.map((row) => ({
           id: row.service_id,
           name: row.service_name,
+          description: row.description,
           durationMinutes: row.duration_minutes,
           priceCents: row.price_cents,
           sortOrder: row.sort_order,
@@ -967,6 +968,7 @@ const server = createServer(async (request, response) => {
       const body = await readJson(request);
       const serviceId = body?.id === null || body?.id === undefined || body?.id === "" ? null : body.id;
       const name = typeof body?.name === "string" ? body.name.trim() : "";
+      const description = typeof body?.description === "string" ? body.description.trim() : "";
       const durationMinutes = body?.durationMinutes;
       const priceCents = body?.priceCents;
       if (
@@ -974,6 +976,8 @@ const server = createServer(async (request, response) => {
         || name.length < 2
         || name.length > 80
         || /[\u0000-\u001f\u007f]/.test(name)
+        || description.length > 280
+        || /[\u0000-\u001f\u007f]/.test(description)
         || !Number.isInteger(durationMinutes)
         || durationMinutes < 5
         || durationMinutes > 480
@@ -987,8 +991,8 @@ const server = createServer(async (request, response) => {
       }
 
       const result = await pool.query(
-        "select * from public.save_demo_team_service($1, $2::uuid, $3, $4, $5, $6)",
-        [member.email, serviceId, name, durationMinutes, priceCents, body.isActive],
+        "select * from public.save_demo_team_service_catalog($1, $2::uuid, $3, $4, $5, $6, $7)",
+        [member.email, serviceId, name, description, durationMinutes, priceCents, body.isActive],
       );
       const row = result.rows[0];
       if (!row) {
@@ -999,6 +1003,7 @@ const server = createServer(async (request, response) => {
         service: {
           id: row.service_id,
           name: row.service_name,
+          description: row.description,
           durationMinutes: row.duration_minutes,
           priceCents: row.price_cents,
           sortOrder: row.sort_order,
@@ -1428,7 +1433,7 @@ const server = createServer(async (request, response) => {
       }
 
       const serviceResult = await pool.query(
-        `select id, name, duration_minutes, price_cents
+        `select id, name, description, duration_minutes, price_cents
          from public.services
          where barbershop_id = $1 and is_active = true
          order by sort_order`,

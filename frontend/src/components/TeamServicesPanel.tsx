@@ -6,6 +6,7 @@ import type { User } from "firebase/auth";
 type Service = {
   id: string;
   name: string;
+  description: string;
   durationMinutes: number;
   priceCents: number;
   sortOrder: number;
@@ -47,6 +48,7 @@ export default function TeamServicesPanel({ user }: { user: User }) {
   const [services, setServices] = useState<Service[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
   const [duration, setDuration] = useState("30");
   const [price, setPrice] = useState("0.00");
   const [isActive, setIsActive] = useState(true);
@@ -68,6 +70,7 @@ export default function TeamServicesPanel({ user }: { user: User }) {
         if (first) {
           setSelectedId(first.id);
           setName(first.name);
+          setDescription(first.description ?? "");
           setDuration(String(first.durationMinutes));
           setPrice(moneyFromCents(first.priceCents));
           setIsActive(first.isActive);
@@ -89,6 +92,7 @@ export default function TeamServicesPanel({ user }: { user: User }) {
   function startNewService() {
     setSelectedId("");
     setName("");
+    setDescription("");
     setDuration("30");
     setPrice("0.00");
     setIsActive(true);
@@ -99,6 +103,7 @@ export default function TeamServicesPanel({ user }: { user: User }) {
   function selectService(service: Service) {
     setSelectedId(service.id);
     setName(service.name);
+    setDescription(service.description ?? "");
     setDuration(String(service.durationMinutes));
     setPrice(moneyFromCents(service.priceCents));
     setIsActive(service.isActive);
@@ -128,6 +133,7 @@ export default function TeamServicesPanel({ user }: { user: User }) {
         body: JSON.stringify({
           id: selectedId || null,
           name,
+          description,
           durationMinutes: parsedDuration,
           priceCents: Math.round(parsedPrice * 100),
           isActive,
@@ -141,6 +147,7 @@ export default function TeamServicesPanel({ user }: { user: User }) {
       });
       setSelectedId(payload.service.id);
       setName(payload.service.name);
+      setDescription(payload.service.description ?? "");
       setDuration(String(payload.service.durationMinutes));
       setPrice(moneyFromCents(payload.service.priceCents));
       setIsActive(payload.service.isActive);
@@ -178,6 +185,7 @@ export default function TeamServicesPanel({ user }: { user: User }) {
               <span className="team-service-option-copy">
                 <strong>{service.name}</strong>
                 <small>{service.durationMinutes} min · {displayMoney(service.priceCents)}</small>
+                {service.description && <span className="team-service-description-preview">{service.description}</span>}
               </span>
               <span className={`team-status ${service.isActive ? "confirmed" : "cancelled"}`}>
                 {service.isActive ? "Ativo" : "Inativo"}
@@ -196,6 +204,10 @@ export default function TeamServicesPanel({ user }: { user: User }) {
           <label className="team-service-field">
             Nome do serviço
             <input type="text" maxLength={80} minLength={2} required value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex.: Corte tradicional" />
+          </label>
+          <label className="team-service-field">
+            Descrição para clientes
+            <textarea maxLength={280} rows={3} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="O que está incluído neste serviço?" />
           </label>
           <div className="team-service-fields-row">
             <label className="team-service-field">

@@ -809,6 +809,16 @@ button:disabled {
   color: var(--tinta-3);
   margin-top: 4px;
 }
+.service-info .service-description {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 5px;
+  color: var(--tinta-2);
+  font-size: 9px;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .service-option>strong {
   font-size: 10px;
 }
@@ -1525,6 +1535,14 @@ button:disabled {
 .team-service-option-copy small {
   color: var(--tinta-3);
   font: 8px var(--mono);
+}
+.team-service-description-preview {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--tinta-2);
+  font: 9px/1.4 var(--sans);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .team-service-form {
   display: flex;

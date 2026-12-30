@@ -8,6 +8,7 @@ import BookingManager from "@/components/BookingManager";
 type Service = {
   id: string;
   name: string;
+  description: string;
   durationMinutes: number;
   priceCents: number;
 };
@@ -46,6 +47,7 @@ type CatalogResponse = {
   services: Array<{
     id: string;
     name: string;
+    description?: string | null;
     duration_minutes: number;
     price_cents: number;
   }>;
@@ -68,9 +70,9 @@ type BookingResponse = {
 type CatalogStatus = "loading" | "connected" | "example" | "unavailable";
 
 const exampleServices: Service[] = [
-  { id: "example-cut", name: "Corte tradicional", durationMinutes: 30, priceCents: 4500 },
-  { id: "example-cut-beard", name: "Corte + barba", durationMinutes: 60, priceCents: 7500 },
-  { id: "example-beard", name: "Barba", durationMinutes: 30, priceCents: 3500 },
+  { id: "example-cut", name: "Corte tradicional", description: "Corte na tesoura ou máquina, finalizado do seu jeito.", durationMinutes: 30, priceCents: 4500 },
+  { id: "example-cut-beard", name: "Corte + barba", description: "Corte completo e acabamento de barba.", durationMinutes: 60, priceCents: 7500 },
+  { id: "example-beard", name: "Barba", description: "Desenho, alinhamento e acabamento com toalha quente.", durationMinutes: 30, priceCents: 3500 },
 ];
 const exampleBarbers: Barber[] = [
   { id: "example-lucas", name: "Lucas", serviceIds: exampleServices.map((service) => service.id) },
@@ -256,6 +258,7 @@ export default function DemoPage() {
         const catalogServices = catalog.services.map((item) => ({
           id: item.id,
           name: item.name,
+          description: item.description ?? "",
           durationMinutes: item.duration_minutes,
           priceCents: item.price_cents,
         }));
@@ -498,7 +501,11 @@ export default function DemoPage() {
                     key={item.id}
                   >
                     <span className="service-radio">{serviceId === item.id ? "●" : "○"}</span>
-                    <span className="service-info"><b>{item.name}</b><small>{formatDuration(item.durationMinutes)}</small></span>
+                    <span className="service-info">
+                      <b>{item.name}</b>
+                      <small>{formatDuration(item.durationMinutes)}</small>
+                      {item.description && <span className="service-description">{item.description}</span>}
+                    </span>
                     <strong>{formatPrice(item.priceCents)}</strong>
                   </button>
                 ))}
