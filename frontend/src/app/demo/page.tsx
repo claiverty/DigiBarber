@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Brand from "@/components/Brand";
 import BookingManager from "@/components/BookingManager";
 
@@ -15,6 +15,7 @@ type Service = {
 type Barber = {
   id: string;
   name: string;
+  serviceIds: string[];
 };
 
 type DateChoice = {
@@ -34,7 +35,7 @@ type CatalogResponse = {
     duration_minutes: number;
     price_cents: number;
   }>;
-  barbers: Barber[];
+  barbers: Array<{ id: string; name: string; serviceIds?: string[] }>;
 };
 
 type BookingResponse = {
@@ -58,8 +59,8 @@ const exampleServices: Service[] = [
   { id: "example-beard", name: "Barba", durationMinutes: 30, priceCents: 3500 },
 ];
 const exampleBarbers: Barber[] = [
-  { id: "example-lucas", name: "Lucas" },
-  { id: "example-andre", name: "André" },
+  { id: "example-lucas", name: "Lucas", serviceIds: exampleServices.map((service) => service.id) },
+  { id: "example-andre", name: "André", serviceIds: exampleServices.map((service) => service.id) },
 ];
 const exampleTimes = ["09:30", "10:00", "10:30", "11:00", "13:30", "14:00", "15:00", "16:30"];
 const catalogApiUrl = process.env.NEXT_PUBLIC_CATALOG_API_URL;
@@ -207,11 +208,15 @@ export default function DemoPage() {
         if (!isCurrent) return;
 
         setServices(catalogServices);
-        setBarbers(catalog.barbers);
+        const catalogBarbers = catalog.barbers.map((item) => ({
+          ...item,
+          serviceIds: Array.isArray(item.serviceIds) ? item.serviceIds : [],
+        }));
+        setBarbers(catalogBarbers);
         setBarberId((current) =>
-          catalog.barbers.some((item) => item.id === current)
+          catalogBarbers.some((item) => item.id === current)
             ? current
-            : catalog.barbers[0].id,
+            : catalogBarbers[0].id,
         );
         setServiceId((current) =>
           catalogServices.some((item) => item.id === current)
@@ -276,7 +281,11 @@ export default function DemoPage() {
   }, [availabilityRevision, barberId, catalogStatus, selectedDate, serviceId]);
 
   const selectedService = services.find((item) => item.id === serviceId) ?? services[0];
-  const selectedBarber = barbers.find((item) => item.id === barberId) ?? barbers[0];
+  const availableBarbers = useMemo(
+    () => barbers.filter((item) => item.serviceIds.includes(serviceId)),
+    [barbers, serviceId],
+  );
+  const selectedBarber = availableBarbers.find((item) => item.id === barberId) ?? availableBarbers[0];
   const selectedDay = days.find((item) => item.value === selectedDate);
   const isConnectedDemo = catalogStatus === "connected";
   const selectedTimeIsAvailable = !isConnectedDemo
@@ -291,6 +300,12 @@ export default function DemoPage() {
     && selectedTimeIsAvailable
     && !isSubmitting,
   );
+
+  useEffect(() => {
+    if (availableBarbers.some((item) => item.id === barberId)) return;
+    setBarberId(availableBarbers[0]?.id ?? "");
+    setTime(null);
+  }, [availableBarbers, barberId]);
 
   function updateSelection(update: () => void) {
     update();
@@ -389,7 +404,15 @@ export default function DemoPage() {
                     className={`service-option ${serviceId === item.id ? "selected" : ""}`}
                     type="button"
                     aria-pressed={serviceId === item.id}
-                    onClick={() => { updateSelection(() => setServiceId(item.id)); setTime(null); }}
+                    onClick={() => {
+                      updateSelection(() => {
+                        setServiceId(item.id);
+                        if (!barbers.some((barber) => barber.id === barberId && barber.serviceIds.includes(item.id))) {
+                          setBarberId(barbers.find((barber) => barber.serviceIds.includes(item.id))?.id ?? "");
+                        }
+                      });
+                      setTime(null);
+                    }}
                     key={item.id}
                   >
                     <span className="service-radio">{serviceId === item.id ? "●" : "○"}</span>
@@ -402,7 +425,7 @@ export default function DemoPage() {
             <fieldset className="booking-field">
               <legend>2. Com quem?</legend>
               <div className="service-options">
-                {barbers.map((item) => (
+                {availableBarbers.map((item) => (
                   <button
                     className={`service-option ${barberId === item.id ? "selected" : ""}`}
                     type="button"
@@ -414,6 +437,7 @@ export default function DemoPage() {
                     <span className="service-info"><b>{item.name}</b><small>Profissional</small></span>
                   </button>
                 ))}
+                {availableBarbers.length === 0 && <p>Não há profissional disponível para este serviço.</p>}
               </div>
             </fieldset>
             <fieldset className="booking-field">

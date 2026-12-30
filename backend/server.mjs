@@ -638,6 +638,117 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (request.method === "GET" && requestUrl.pathname === "/api/team/staff-management") {
+    if (isRateLimited(address, "team-staff-management", 60)) {
+      sendJson(response, 429, { error: "Muitas consultas. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      if (member.role !== "owner" && member.role !== "manager") {
+        sendJson(response, 403, { error: "Somente proprietário e gerência podem editar a equipe." });
+        return;
+      }
+      const result = await pool.query(
+        "select * from public.get_demo_team_staff_management($1)",
+        [member.email],
+      );
+      sendJson(response, 200, {
+        staff: result.rows.map((row) => ({
+          id: row.barber_id,
+          name: row.barber_name,
+          isActive: row.is_active,
+          loginEmail: row.login_email,
+          panelAccessActive: row.panel_access_active,
+          serviceIds: row.service_ids ?? [],
+        })),
+      });
+    } catch (error) {
+      sendTeamError(response, error, "Não foi possível carregar a equipe.");
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/team/staff/save") {
+    if (isRateLimited(address, "team-staff-save", 20)) {
+      sendJson(response, 429, { error: "Muitas alterações em pouco tempo. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      if (member.role !== "owner" && member.role !== "manager") {
+        sendJson(response, 403, { error: "Somente proprietário e gerência podem editar a equipe." });
+        return;
+      }
+
+      const body = await readJson(request);
+      const barberId = body?.id === null || body?.id === undefined || body?.id === "" ? null : body.id;
+      const name = typeof body?.name === "string" ? body.name.trim() : "";
+      const loginEmail = typeof body?.loginEmail === "string" ? body.loginEmail.trim().toLowerCase() : "";
+      const serviceIds = body?.serviceIds;
+      if (
+        (barberId !== null && !uuidPattern.test(barberId))
+        || name.length < 2
+        || name.length > 80
+        || /[\u0000-\u001f\u007f]/.test(name)
+        || (loginEmail.length > 0 && (
+          loginEmail.length > 254
+          || /[\u0000-\u001f\u007f\s]/.test(loginEmail)
+          || !/^[^@]+@[^@]+\.[^@]+$/.test(loginEmail)
+        ))
+        || typeof body?.isActive !== "boolean"
+        || !Array.isArray(serviceIds)
+        || serviceIds.length > 100
+        || serviceIds.some((serviceId) => !uuidPattern.test(serviceId ?? ""))
+        || new Set(serviceIds).size !== serviceIds.length
+      ) {
+        sendJson(response, 400, { error: "Confira nome, e-mail, situação e serviços selecionados." });
+        return;
+      }
+
+      const result = await pool.query(
+        "select * from public.save_demo_team_staff($1, $2::uuid, $3, $4, $5, $6::uuid[])",
+        [member.email, barberId, name, loginEmail || null, body.isActive, serviceIds],
+      );
+      const row = result.rows[0];
+      if (!row) {
+        sendJson(response, 409, { error: "O profissional não pôde ser salvo." });
+        return;
+      }
+      sendJson(response, 200, {
+        staff: {
+          id: row.barber_id,
+          name: row.barber_name,
+          isActive: row.is_active,
+          loginEmail: row.login_email,
+          panelAccessActive: row.panel_access_active,
+          serviceIds: row.service_ids ?? [],
+        },
+      });
+    } catch (error) {
+      if (error.code === "23505") {
+        sendJson(response, 409, { error: "Esse e-mail já está vinculado a outra pessoa da equipe." });
+        return;
+      }
+      if (error.code === "22023") {
+        sendJson(response, 400, { error: "Confira o nome, o e-mail e os serviços selecionados." });
+        return;
+      }
+      if (error.code === "P0002") {
+        sendJson(response, 404, { error: "Esse profissional não está mais disponível para edição." });
+        return;
+      }
+      if (error.code === "P0001" && error.message === "team_staff_limit") {
+        sendJson(response, 409, { error: "A equipe chegou ao limite de 50 profissionais." });
+        return;
+      }
+      sendTeamError(response, error, "Não foi possível salvar o profissional.");
+    }
+    return;
+  }
+
   if (request.method === "POST" && requestUrl.pathname === "/api/team/services/save") {
     if (isRateLimited(address, "team-service-save", 20)) {
       sendJson(response, 429, { error: "Muitas alterações em pouco tempo. Tente novamente em instantes." });
@@ -875,6 +986,10 @@ const server = createServer(async (request, response) => {
         sendJson(response, 409, { error: "Esse horário acabou de ficar indisponível. Escolha outro." });
         return;
       }
+      if (error.code === "P0001" && error.message === "service_unavailable_for_barber") {
+        sendJson(response, 409, { error: "Esse profissional não atende mais esse serviço. Escolha outro." });
+        return;
+      }
       sendJson(response, 503, { error: "Não foi possível salvar a reserva." });
     }
     return;
@@ -966,6 +1081,10 @@ const server = createServer(async (request, response) => {
       }
       if (error.code === "P0001" && error.message === "slot_unavailable") {
         sendJson(response, 409, { error: "Esse horário acabou de ficar indisponível. Escolha outro." });
+        return;
+      }
+      if (error.code === "P0001" && error.message === "service_unavailable_for_barber") {
+        sendJson(response, 409, { error: "Esse profissional não atende mais esse serviço. Escolha outro." });
         return;
       }
       sendJson(response, 503, { error: "Não foi possível confirmar o horário." });
@@ -1092,11 +1211,7 @@ const server = createServer(async (request, response) => {
         [shop.id],
       );
       const barberResult = await pool.query(
-        `select id, name
-         from public.barbers
-         where barbershop_id = $1 and is_active = true
-         order by sort_order, name`,
-        [shop.id],
+        "select * from public.get_demo_public_barbers()",
       );
 
       sendJson(response, 200, {
@@ -1105,7 +1220,11 @@ const server = createServer(async (request, response) => {
           neighborhood: shop.neighborhood,
         },
         services: serviceResult.rows,
-        barbers: barberResult.rows,
+        barbers: barberResult.rows.map((row) => ({
+          id: row.barber_id,
+          name: row.barber_name,
+          serviceIds: row.service_ids ?? [],
+        })),
       });
     } catch {
       sendJson(response, 503, { error: "Não foi possível carregar o catálogo." });
@@ -1225,6 +1344,10 @@ const server = createServer(async (request, response) => {
       }
       if (error.code === "P0001" && error.message === "slot_unavailable") {
         sendJson(response, 409, { error: "Esse horário acabou de ficar indisponível. Escolha outro." });
+        return;
+      }
+      if (error.code === "P0001" && error.message === "service_unavailable_for_barber") {
+        sendJson(response, 409, { error: "Esse profissional não atende mais esse serviço. Escolha outro." });
         return;
       }
       sendJson(response, 503, { error: "Não foi possível confirmar o horário." });
@@ -1358,6 +1481,10 @@ const server = createServer(async (request, response) => {
       }
       if (error.code === "P0001" && error.message === "slot_unavailable") {
         sendJson(response, 409, { error: "Esse horário acabou de ficar indisponível. Escolha outro." });
+        return;
+      }
+      if (error.code === "P0001" && error.message === "service_unavailable_for_barber") {
+        sendJson(response, 409, { error: "Esse profissional não atende mais esse serviço. Escolha outro." });
         return;
       }
       sendJson(response, 503, { error: "Não foi possível remarcar a reserva." });

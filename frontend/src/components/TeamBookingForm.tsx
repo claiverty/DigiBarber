@@ -5,7 +5,7 @@ import type { User } from "firebase/auth";
 
 type TeamSession = { email: string; role: "owner" | "manager" | "barber"; barberId: string | null };
 type CatalogService = { id: string; name: string; duration_minutes: number; price_cents: number };
-type CatalogBarber = { id: string; name: string };
+type CatalogBarber = { id: string; name: string; serviceIds: string[] };
 type CatalogPayload = { services: CatalogService[]; barbers: CatalogBarber[] };
 type CreatedBooking = {
   id: string;
@@ -108,12 +108,19 @@ export default function TeamBookingForm({
   const submissionRef = useRef<{ fingerprint: string; idempotencyKey: string; managementToken: string } | null>(null);
 
   const availableBarbers = useMemo(
-    () => catalog.barbers.filter((barber) => session.role !== "barber" || barber.id === session.barberId),
-    [catalog.barbers, session.barberId, session.role],
+    () => catalog.barbers.filter((barber) =>
+      barber.serviceIds.includes(serviceId)
+      && (session.role !== "barber" || barber.id === session.barberId)),
+    [catalog.barbers, serviceId, session.barberId, session.role],
   );
   const selectedService = catalog.services.find((service) => service.id === serviceId);
   const minimumDate = todayInSaoPaulo();
   const maximumDate = dateAfter(minimumDate, 60);
+
+  useEffect(() => {
+    if (availableBarbers.some((barber) => barber.id === barberId)) return;
+    setBarberId(availableBarbers[0]?.id ?? "");
+  }, [availableBarbers, barberId]);
 
   useEffect(() => {
     let mounted = true;
@@ -125,7 +132,10 @@ export default function TeamBookingForm({
         if (!mounted) return;
         setCatalog({
           services: Array.isArray(payload.services) ? payload.services : [],
-          barbers: Array.isArray(payload.barbers) ? payload.barbers : [],
+          barbers: Array.isArray(payload.barbers) ? payload.barbers.map((barber) => ({
+            ...barber,
+            serviceIds: Array.isArray(barber.serviceIds) ? barber.serviceIds : [],
+          })) : [],
         });
         setServiceId(payload.services?.[0]?.id ?? "");
         const barbers = Array.isArray(payload.barbers) ? payload.barbers : [];
@@ -249,7 +259,7 @@ export default function TeamBookingForm({
         <p className="team-empty">Nenhum serviço ativo está disponível.</p>
       )}
       {!catalogBusy && !catalogError && catalog.services.length > 0 && availableBarbers.length === 0 && (
-        <p className="team-empty">Nenhum profissional ativo está disponível para sua conta.</p>
+        <p className="team-empty">Nenhum profissional ativo atende esse serviço{session.role === "barber" ? " com sua conta" : ""}.</p>
       )}
 
       {!catalogBusy && !catalogError && catalog.services.length > 0 && availableBarbers.length > 0 && !createdBooking && (

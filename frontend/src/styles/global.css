@@ -1349,6 +1349,9 @@ button:disabled {
 .team-services-card {
   margin-top: 17px;
 }
+.team-staff-management-card {
+  margin-top: 17px;
+}
 .team-service-new {
   height: 35px;
   padding: 0 11px;
@@ -1484,6 +1487,58 @@ button:disabled {
   width: 100%;
   justify-content: space-between;
   margin-top: 2px;
+}
+.team-staff-access-note {
+  margin: -6px 0 0;
+  color: var(--tinta-3);
+  font-size: 9px;
+  line-height: 1.5;
+}
+.team-staff-services {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 240px;
+  margin: 0;
+  padding: 11px;
+  overflow-y: auto;
+  border: 1px solid var(--linha);
+  border-radius: 6px;
+  background: var(--superficie);
+}
+.team-staff-services legend {
+  padding: 0 5px;
+  color: var(--tinta-2);
+  font-size: 9px;
+  font-weight: 700;
+}
+.team-staff-service-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 3px;
+  color: var(--tinta);
+  cursor: pointer;
+}
+.team-staff-service-choice input {
+  margin: 2px 0 0;
+  accent-color: var(--tinta);
+}
+.team-staff-service-choice span {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.team-staff-service-choice strong {
+  font-size: 9px;
+}
+.team-staff-service-choice small {
+  color: var(--tinta-3);
+  font-size: 8px;
+}
+.team-staff-service-choice.is-disabled {
+  opacity: .55;
+  cursor: not-allowed;
 }
 .team-customer-search {
   display: flex;

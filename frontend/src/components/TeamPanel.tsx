@@ -14,6 +14,7 @@ import TeamBookingEditForm from "@/components/TeamBookingEditForm";
 import TeamBlockForm from "@/components/TeamBlockForm";
 import TeamCustomersPanel from "@/components/TeamCustomersPanel";
 import TeamServicesPanel from "@/components/TeamServicesPanel";
+import TeamStaffManagementPanel from "@/components/TeamStaffManagementPanel";
 
 type TeamRole = "owner" | "manager" | "barber";
 type TeamSession = { email: string; role: TeamRole; barberId: string | null };
@@ -915,6 +916,15 @@ export default function TeamPanel() {
           </div>
           {user && <TeamCustomersPanel user={user} />}
           {user && (session.role === "owner" || session.role === "manager") && <TeamServicesPanel user={user} />}
+          {user && (session.role === "owner" || session.role === "manager") && (
+            <TeamStaffManagementPanel
+              user={user}
+              onSaved={() => {
+                void loadSchedule(user, scheduleDate);
+                if (agendaView === "week") setWeekRefresh((current) => current + 1);
+              }}
+            />
+          )}
         </>
       )}
     </div>
