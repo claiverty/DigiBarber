@@ -2486,6 +2486,12 @@ button:disabled {
 .team-whatsapp-consent.is-allowed {
   color: var(--ok);
 }
+.team-whatsapp-delivery {
+  display: block;
+  color: var(--tinta-3);
+  font-size: 7px;
+  line-height: 1.35;
+}
 .team-week-appointment .team-whatsapp-consent {
   white-space: nowrap;
 }

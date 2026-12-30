@@ -13,6 +13,8 @@ services:
       EVOLUTION_URL: http://evolution-api:8080
       EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-digibarber}
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
+      EVOLUTION_WEBHOOK_URL: http://api:3001/api/webhooks/evolution
+      EVOLUTION_WEBHOOK_SECRET: ${EVOLUTION_WEBHOOK_SECRET:?Configure EVOLUTION_WEBHOOK_SECRET in the ignored .env}
     ports:
       - "127.0.0.1:3004:3001"
     healthcheck:

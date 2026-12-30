@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
@@ -24,6 +24,7 @@ const requestWindows = new Map();
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const managementTokenPattern = /^[0-9a-f]{64}$/;
 const whatsappNotificationsEnabled = process.env.WHATSAPP_NOTIFICATIONS_ENABLED?.trim().toLowerCase() === "true";
+const evolutionWebhookSecret = process.env.EVOLUTION_WEBHOOK_SECRET?.trim() ?? "";
 const supabaseRootCertificate = readFileSync(
   new URL("./certs/prod-ca-2021.crt", import.meta.url),
   "utf8",
@@ -152,6 +153,32 @@ function getNotificationFailure(error) {
   return { code: "provider_rejected", retryable: false };
 }
 
+function normalizeEvolutionDeliveryStatus(value) {
+  const numericStatuses = new Map([
+    [0, "failed"],
+    [1, "accepted"],
+    [2, "server_ack"],
+    [3, "delivered"],
+    [4, "read"],
+    [5, "read"],
+  ]);
+  if (typeof value === "number") return numericStatuses.get(value) ?? null;
+  const status = String(value ?? "").trim().toUpperCase().replace(/[ -]+/g, "_");
+  if (["PENDING", "ACCEPTED"].includes(status)) return "accepted";
+  if (["SERVER_ACK", "SENT"].includes(status)) return "server_ack";
+  if (["DELIVERY_ACK", "DELIVERED"].includes(status)) return "delivered";
+  if (["READ", "READ_ACK", "PLAYED"].includes(status)) return "read";
+  if (["ERROR", "FAILED", "FAILURE"].includes(status)) return "failed";
+  return null;
+}
+
+function isValidProviderMessageId(value) {
+  return typeof value === "string"
+    && value.length >= 1
+    && value.length <= 200
+    && /^[A-Za-z0-9_.:=+-]+$/.test(value);
+}
+
 let notificationWorkerRunning = false;
 let notificationWorkerTimer = null;
 let retentionWorkerRunning = false;
@@ -170,13 +197,16 @@ async function processWhatsAppNotificationBatch() {
     );
     for (const notification of claimed.rows) {
       try {
-        await sendWhatsAppText(
+        const providerResponse = await sendWhatsAppText(
           toEvolutionNumber(notification.customer_phone),
           getNotificationMessage(notification),
         );
+        const providerMessageId = isValidProviderMessageId(providerResponse?.key?.id)
+          ? providerResponse.key.id
+          : null;
         await pool.query(
-          "select public.complete_demo_booking_notification($1::uuid)",
-          [notification.notification_id],
+          "select public.complete_demo_booking_notification_with_provider($1::uuid, $2::text)",
+          [notification.notification_id, providerMessageId],
         );
       } catch (error) {
         const failure = getNotificationFailure(error);
@@ -543,6 +573,7 @@ const server = createServer(async (request, response) => {
           endsAt: row.ends_at,
           status: row.status,
           whatsappConsent: row.whatsapp_consent,
+          whatsappNotifications: row.whatsapp_notifications,
         })),
         staff: [...staffById.values()],
         blocks: blocksResult.rows.map((row) => ({
@@ -1778,6 +1809,57 @@ const server = createServer(async (request, response) => {
         return;
       }
       sendJson(response, 503, { error: "Não foi possível consultar a reserva." });
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/webhooks/evolution") {
+    if (!evolutionWebhookSecret) {
+      sendJson(response, 503, { error: "Webhook da Evolution ainda não configurado." });
+      return;
+    }
+
+    const suppliedSecret = request.headers["x-digibarber-webhook-secret"];
+    const suppliedSecretBuffer = Buffer.from(typeof suppliedSecret === "string" ? suppliedSecret : "", "utf8");
+    const expectedSecretBuffer = Buffer.from(evolutionWebhookSecret, "utf8");
+    if (suppliedSecretBuffer.length !== expectedSecretBuffer.length
+      || !timingSafeEqual(suppliedSecretBuffer, expectedSecretBuffer)) {
+      sendJson(response, 401, { error: "Webhook não autorizado." });
+      return;
+    }
+
+    try {
+      const body = await readJson(request);
+      const event = String(body?.event ?? "").trim().toLowerCase().replaceAll("_", ".");
+      if (event !== "messages.update"
+        || body?.instance !== process.env.EVOLUTION_INSTANCE?.trim()) {
+        response.writeHead(204);
+        response.end();
+        return;
+      }
+
+      const updates = Array.isArray(body?.data) ? body.data : body?.data ? [body.data] : [];
+      const normalizedUpdates = updates.flatMap((item) => {
+        const providerMessageId = item?.key?.id;
+        const deliveryStatus = normalizeEvolutionDeliveryStatus(item?.update?.status ?? item?.status);
+        return isValidProviderMessageId(providerMessageId) && deliveryStatus
+          ? [{ providerMessageId, deliveryStatus }]
+          : [];
+      });
+      await Promise.all(normalizedUpdates.map(({ providerMessageId, deliveryStatus }) =>
+        pool.query(
+          "select public.record_demo_booking_notification_delivery($1::text, $2::text)",
+          [providerMessageId, deliveryStatus],
+        ),
+      ));
+      response.writeHead(204);
+      response.end();
+    } catch (error) {
+      if (error.status) {
+        sendJson(response, error.status, { error: "Evento de webhook inválido." });
+        return;
+      }
+      sendJson(response, 503, { error: "Não foi possível registrar o estado da mensagem." });
     }
     return;
   }

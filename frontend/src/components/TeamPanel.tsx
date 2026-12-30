@@ -23,6 +23,10 @@ type TeamRole = "owner" | "manager" | "barber";
 type TeamSession = { email: string; role: TeamRole; barberId: string | null };
 type Shift = { weekday: number; opensAt: string; closesAt: string };
 type StaffMember = { id: string; name: string; isActive: boolean; shifts: Shift[] };
+type WhatsAppNotificationState = {
+  queueStatus: "pending" | "processing" | "sent" | "cancelled" | "failed";
+  deliveryStatus: "accepted" | "server_ack" | "delivered" | "read" | "failed" | null;
+};
 type Appointment = {
   id: string;
   customerName: string;
@@ -34,6 +38,10 @@ type Appointment = {
   endsAt: string;
   status: "pending" | "confirmed" | "cancelled";
   whatsappConsent: boolean;
+  whatsappNotifications: {
+    confirmation?: WhatsAppNotificationState;
+    reminder?: WhatsAppNotificationState;
+  };
 };
 type ScheduleBlock = {
   id: string;
@@ -170,6 +178,30 @@ function notificationFailureLabel(code: string) {
   if (code === "rate_limited") return "Limite temporário da Evolution.";
   if (code === "not_configured") return "Evolution sem configuração completa.";
   return "A Evolution recusou a mensagem.";
+}
+
+function deliveryStatusLabel(notification: WhatsAppNotificationState) {
+  if (notification.queueStatus === "cancelled") return "cancelada";
+  if (notification.queueStatus === "failed" || notification.deliveryStatus === "failed") return "falhou";
+  if (notification.queueStatus === "pending") return "na fila";
+  if (notification.queueStatus === "processing") return "enviando";
+  if (notification.deliveryStatus === "read") return "lida";
+  if (notification.deliveryStatus === "delivered") return "entregue";
+  if (notification.deliveryStatus === "server_ack") return "recebida pelo servidor";
+  return "aceita pela Evolution";
+}
+
+function whatsappDeliverySummary(appointment: Appointment) {
+  if (appointment.status === "pending") return "Notificações após confirmação da equipe";
+  const parts = [
+    appointment.whatsappNotifications.confirmation
+      ? `Confirmação ${deliveryStatusLabel(appointment.whatsappNotifications.confirmation)}`
+      : null,
+    appointment.whatsappNotifications.reminder
+      ? `Lembrete ${deliveryStatusLabel(appointment.whatsappNotifications.reminder)}`
+      : null,
+  ].filter((part): part is string => part !== null);
+  return parts.join(" · ") || "Sem notificações registradas";
 }
 
 async function requestTeam<T>(user: User, path: string, init?: RequestInit): Promise<T> {
@@ -805,6 +837,9 @@ export default function TeamPanel() {
                                       WhatsApp {appointment.whatsappConsent ? "autorizado" : "sem aceite"}
                                     </small>
                                   )}
+                                  {appointment.status !== "cancelled" && appointment.whatsappConsent && (
+                                    <small className="team-whatsapp-delivery">{whatsappDeliverySummary(appointment)}</small>
+                                  )}
                                   {appointment.status === "pending" && (
                                     <div className="team-week-appointment-actions">
                                       {session.role !== "barber" && <button type="button" onClick={() => void confirmAppointment(appointment)} aria-label={`Confirmar pedido de ${appointment.customerName}`}>Confirmar</button>}
@@ -876,6 +911,9 @@ export default function TeamPanel() {
                             <small className={`team-whatsapp-consent ${appointment.whatsappConsent ? "is-allowed" : "is-denied"}`}>
                               WhatsApp {appointment.whatsappConsent ? "autorizado" : "sem aceite"}
                             </small>
+                          )}
+                          {appointment.status !== "cancelled" && appointment.whatsappConsent && (
+                            <small className="team-whatsapp-delivery">{whatsappDeliverySummary(appointment)}</small>
                           )}
                         </div>
                         {appointment.status === "pending" && (

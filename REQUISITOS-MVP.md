@@ -142,6 +142,7 @@ Não reaproveitar regras de prospecção, leads, cobranças ou dados de clientes
 - O navegador nunca acessa credenciais do banco diretamente.
 - Aplicar validação de entrada, limite de tentativas, proteção de webhook e logs sem tokens ou conteúdo sensível desnecessário.
 - Persistir eventos de reserva para permitir auditoria e evitar duplicação quando webhooks forem reenviados.
+- Atualizar o estado de entrega das mensagens transacionais por webhook autenticado, sem armazenar o conteúdo enviado.
 - Definir aviso de privacidade para produção; no painel, proprietário e gerência podem configurar a retenção de 1 a 3650 dias (desativada por padrão), exportar o resumo disponível ou remover permanentemente os dados e horários de um cliente após confirmação.
 - Ter backup e ensaio de restauração antes de considerar reservas reais críticas. Em banco gerenciado, planejar exportação periódica; em auto-hospedagem futura, configurar backup fora do volume principal do servidor escolhido.
 - Controlar consumo de IA por barbearia. Reutilizar uma chave existente ainda pode gerar cobrança por tokens.

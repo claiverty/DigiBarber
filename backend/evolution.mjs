@@ -1,6 +1,8 @@
 const apiUrl = process.env.EVOLUTION_URL?.trim().replace(/\/+$/, "") ?? "";
 const apiKey = process.env.EVOLUTION_API_KEY?.trim() ?? "";
 const instanceName = process.env.EVOLUTION_INSTANCE?.trim() ?? "";
+const webhookUrl = process.env.EVOLUTION_WEBHOOK_URL?.trim() ?? "";
+const webhookSecret = process.env.EVOLUTION_WEBHOOK_SECRET?.trim() ?? "";
 const qrCache = { value: null, expiresAt: 0 };
 
 class EvolutionError extends Error {
@@ -87,6 +89,28 @@ async function request(path, { method = "GET", body, timeoutMs = 8_000 } = {}) {
   return payload ?? {};
 }
 
+async function configureNotificationWebhook() {
+  if (!webhookUrl || !webhookSecret) return;
+  const body = {
+    webhook: {
+      enabled: true,
+      url: webhookUrl,
+      headers: { "x-digibarber-webhook-secret": webhookSecret },
+      events: ["MESSAGES_UPDATE"],
+      byEvents: false,
+      base64: false,
+    },
+  };
+  const instancePath = encodeURIComponent(instanceName);
+
+  try {
+    await request(`/webhook/set/${instancePath}`, { method: "POST", body });
+  } catch (error) {
+    if (error.code !== "api_error") throw error;
+    await request(`/event/webhook/set/${instancePath}`, { method: "POST", body });
+  }
+}
+
 function publicStatus(state, detail, qr = null) {
   return {
     provider: "Evolution API",
@@ -154,7 +178,10 @@ export async function connectEvolution() {
   if (current.state === "license_required") throw new EvolutionError("license_required", current.detail);
   if (current.state === "invalid_key") throw new EvolutionError("invalid_key", current.detail);
   if (current.state === "unavailable") throw new EvolutionError("unavailable", current.detail);
-  if (current.state === "connected") return current;
+  if (current.state === "connected") {
+    await configureNotificationWebhook();
+    return current;
+  }
 
   if (current.state === "not_created") {
     try {
@@ -179,6 +206,8 @@ export async function connectEvolution() {
       if (error.code !== "instance_exists") throw error;
     }
   }
+
+  await configureNotificationWebhook();
 
   let connected = null;
   try {
