@@ -1321,7 +1321,7 @@ const server = createServer(async (request, response) => {
       const endsAt = body?.endsAt;
       const reason = body?.reason;
       const note = typeof body?.note === "string" ? body.note.trim() : "";
-      const allowedReasons = new Set(["time_off", "delay", "meeting", "maintenance", "other"]);
+      const allowedReasons = new Set(["time_off", "delay", "meeting", "maintenance", "other", "shop_closure"]);
       if (
         !(barberId === null || uuidPattern.test(barberId ?? ""))
         || !isDateTimeInstant(startsAt)
@@ -1332,15 +1332,24 @@ const server = createServer(async (request, response) => {
         sendJson(response, 400, { error: "Confira o profissional, o período e o motivo do bloqueio." });
         return;
       }
+      if (reason === "shop_closure" && ((member.role !== "owner" && member.role !== "manager") || barberId !== null)) {
+        sendJson(response, 403, { error: "O fechamento da barbearia inteira pode ser criado por proprietário ou gerência." });
+        return;
+      }
       if (member.role === "barber" && (barberId === null || member.barber_id !== barberId)) {
         sendJson(response, 403, { error: "Você só pode bloquear a própria agenda." });
         return;
       }
 
-      const result = await pool.query(
-        "select public.create_demo_team_block($1, $2::uuid, $3::timestamptz, $4::timestamptz, $5, $6) as block_id",
-        [member.email, barberId, startsAt, endsAt, reason, note],
-      );
+      const result = reason === "shop_closure"
+        ? await pool.query(
+          "select public.create_demo_shop_closure($1, $2::timestamptz, $3::timestamptz, $4) as block_id",
+          [member.email, startsAt, endsAt, note],
+        )
+        : await pool.query(
+          "select public.create_demo_team_block($1, $2::uuid, $3::timestamptz, $4::timestamptz, $5, $6) as block_id",
+          [member.email, barberId, startsAt, endsAt, reason, note],
+        );
       const blockId = result.rows[0]?.block_id;
       if (!blockId) {
         sendJson(response, 503, { error: "Não foi possível salvar o bloqueio." });

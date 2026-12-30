@@ -39,7 +39,7 @@ type ScheduleBlock = {
   barberName: string;
   startsAt: string;
   endsAt: string;
-  reason: "time_off" | "delay" | "meeting" | "maintenance" | "other";
+  reason: "time_off" | "delay" | "meeting" | "maintenance" | "other" | "shop_closure";
   note: string;
 };
 type SchedulePayload = { appointments: Appointment[]; staff: StaffMember[]; blocks: ScheduleBlock[] };
@@ -80,6 +80,7 @@ const blockReasonLabels: Record<ScheduleBlock["reason"], string> = {
   meeting: "Reunião",
   maintenance: "Manutenção",
   other: "Outro motivo",
+  shop_closure: "Feriado / fechamento",
 };
 
 function todayInSaoPaulo() {
@@ -99,6 +100,12 @@ function formatTime(value: string) {
     hour: "2-digit",
     minute: "2-digit",
   }).format(new Date(value));
+}
+
+function formatBlockTime(block: ScheduleBlock) {
+  return block.reason === "shop_closure"
+    ? "Dia inteiro"
+    : `${formatTime(block.startsAt)}–${formatTime(block.endsAt)}`;
 }
 
 function formatTimestampDate(value: string) {
@@ -637,8 +644,8 @@ export default function TeamPanel() {
               session={session}
               staff={schedule.staff}
               onClose={() => setShowBlockForm(false)}
-              onCreated={(date) => {
-                setNotice("Bloqueio adicionado à agenda.");
+              onCreated={(date, isShopClosure) => {
+                setNotice(isShopClosure ? "Fechamento da barbearia adicionado à agenda." : "Bloqueio adicionado à agenda.");
                 if (date !== scheduleDate) setScheduleDate(date);
                 else if (agendaView === "week") setWeekRefresh((current) => current + 1);
                 else void loadSchedule(user, date);
@@ -785,7 +792,7 @@ export default function TeamPanel() {
                           {blocks.map((block) => (
                             <article className="team-week-block" key={block.id}>
                               <strong>Bloqueado · {blockReasonLabels[block.reason]}</strong>
-                              <span>{formatTime(block.startsAt)}–{formatTime(block.endsAt)}</span>
+                              <span>{formatBlockTime(block)}</span>
                               {staffFilter === "all" && <small>{block.barberName}</small>}
                               {block.note && <small>{block.note}</small>}
                               {(session.role !== "barber" || block.barberId === session.barberId) && (
@@ -848,7 +855,7 @@ export default function TeamPanel() {
                       <article className="team-block-row" key={block.id}>
                         <div>
                           <strong>{blockReasonLabels[block.reason]} · {block.barberName}</strong>
-                          <span>{formatTime(block.startsAt)}–{formatTime(block.endsAt)}</span>
+                          <span>{formatBlockTime(block)}</span>
                           {block.note && <small>{block.note}</small>}
                         </div>
                         {(session.role !== "barber" || block.barberId === session.barberId) && (
