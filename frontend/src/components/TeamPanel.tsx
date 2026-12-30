@@ -19,6 +19,7 @@ import TeamShopProfilePanel from "@/components/TeamShopProfilePanel";
 import TeamServicesPanel from "@/components/TeamServicesPanel";
 import TeamStaffManagementPanel from "@/components/TeamStaffManagementPanel";
 import TeamAiProviderPanel from "@/components/TeamAiProviderPanel";
+import TeamWorkspaceSidebar, { getTeamNavigationGroups, teamPanelCopy, type TeamPanelSection } from "@/components/TeamWorkspaceSidebar";
 
 type TeamRole = "owner" | "manager" | "barber";
 type TeamSession = { email: string; role: TeamRole; barberId: string | null };
@@ -237,6 +238,8 @@ export default function TeamPanel() {
   const configured = isFirebaseClientConfigured();
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<TeamSession | null>(null);
+  const [activeSection, setActiveSection] = useState<TeamPanelSection>("agenda");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState("");
@@ -298,6 +301,55 @@ export default function TeamPanel() {
       unsubscribe();
     };
   }, [configured]);
+
+  useEffect(() => {
+    try {
+      setSidebarCollapsed(window.localStorage.getItem("digibarber:team-menu") === "collapsed");
+    } catch {
+      setSidebarCollapsed(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    const syncSectionFromHash = () => {
+      const requested = window.location.hash.slice(1) as TeamPanelSection;
+      const allowed = getTeamNavigationGroups(session.role).flatMap((group) => group.items.map((item) => item.id));
+      setActiveSection(allowed.includes(requested) ? requested : "agenda");
+    };
+    syncSectionFromHash();
+    window.addEventListener("hashchange", syncSectionFromHash);
+    window.addEventListener("popstate", syncSectionFromHash);
+    return () => {
+      window.removeEventListener("hashchange", syncSectionFromHash);
+      window.removeEventListener("popstate", syncSectionFromHash);
+    };
+  }, [session]);
+
+  function navigateToSection(section: TeamPanelSection) {
+    setActiveSection(section);
+    if (typeof window !== "undefined") {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.hash = section === "agenda" ? "" : section;
+      if (nextUrl.hash !== window.location.hash) window.history.pushState(null, "", nextUrl);
+    }
+    setShowBookingForm(false);
+    setShowBlockForm(false);
+    setEditingAppointment(null);
+    setNotice("");
+  }
+
+  function toggleSidebar() {
+    setSidebarCollapsed((current) => {
+      const next = !current;
+      try {
+        window.localStorage.setItem("digibarber:team-menu", next ? "collapsed" : "expanded");
+      } catch {
+        // A sidebar preference is optional when storage is unavailable.
+      }
+      return next;
+    });
+  }
 
   const loadSchedule = useCallback(async (
     currentUser: User,
@@ -634,18 +686,20 @@ export default function TeamPanel() {
 
   return (
     <div className="team-content container">
-      <div className="team-intro">
-        <div>
-          <span className="eyebrow">PAINEL DA BARBEARIA</span>
-          <h1>Agenda da equipe.</h1>
-          <p>Horários, profissionais e reservas do dia em um só lugar.</p>
+      {!(user && session) && (
+        <div className="team-intro">
+          <div>
+            <span className="eyebrow">PAINEL DA BARBEARIA</span>
+            <h1>Gestão da barbearia.</h1>
+            <p>Agenda, clientes e configurações da operação em um só lugar.</p>
+          </div>
+          {user && (
+            <button className="button team-signout" type="button" onClick={() => void signOutFromTeam()}>
+              Sair
+            </button>
+          )}
         </div>
-        {user && (
-          <button className="button team-signout" type="button" onClick={() => void signOutFromTeam()}>
-            Sair
-          </button>
-        )}
-      </div>
+      )}
 
       {!configured && (
         <section className="team-card team-auth-card">
@@ -687,12 +741,32 @@ export default function TeamPanel() {
       )}
 
       {user && session && (
-        <>
+        <div className={`team-workspace ${sidebarCollapsed ? "is-nav-collapsed" : ""}`}>
+          <TeamWorkspaceSidebar
+            activeSection={activeSection}
+            role={session.role}
+            email={session.email}
+            collapsed={sidebarCollapsed}
+            onToggleCollapsed={toggleSidebar}
+            onNavigate={navigateToSection}
+            onSignOut={() => void signOutFromTeam()}
+          />
+
+          <section className="team-workspace-main" aria-labelledby="team-workspace-title">
+            <header className="team-workspace-heading">
+              <div>
+                <span className="eyebrow">{teamPanelCopy[activeSection].group}</span>
+                <h1 id="team-workspace-title">{teamPanelCopy[activeSection].label}</h1>
+                <p>{teamPanelCopy[activeSection].description}</p>
+              </div>
+              <span className="team-workspace-role">{roleLabel}</span>
+            </header>
+
+            <div className="team-workspace-panel">
+          {notice && <p className="team-message team-message-success" role="status">{notice}</p>}
+          {activeSection === "agenda" && (
+            <>
           <section className="team-toolbar" aria-label="Controles da agenda">
-            <div className="team-identity">
-              <span className="team-identity-avatar" aria-hidden="true">{session.email.slice(0, 1).toUpperCase()}</span>
-              <div><strong>{session.email}</strong><span>{roleLabel}</span></div>
-            </div>
             <div className="team-filters">
               <div className="team-view-switch" role="group" aria-label="Período da agenda">
                 <button type="button" aria-pressed={agendaView === "day"} onClick={() => setAgendaView("day")}>Dia</button>
@@ -766,9 +840,10 @@ export default function TeamPanel() {
 
           {agendaView === "day" && scheduleError && <p className="team-message team-message-error" role="alert">{scheduleError}</p>}
           {agendaView === "week" && weekError && <p className="team-message team-message-error" role="alert">{weekError}</p>}
-          {notice && <p className="team-message team-message-success" role="status">{notice}</p>}
+            </>
+          )}
 
-          {session.role === "owner" && (
+          {activeSection === "whatsapp" && session.role === "owner" && (
             <section className="team-card team-whatsapp-card" aria-labelledby="team-whatsapp-title">
               <div className="team-section-heading">
                 <div>
@@ -856,10 +931,21 @@ export default function TeamPanel() {
             </section>
           )}
 
-          {session.role === "owner" && user && <TeamAiProviderPanel user={user} />}
+          {activeSection === "ia" && session.role === "owner" && user && <TeamAiProviderPanel user={user} />}
 
-          <div className={`team-dashboard-grid ${agendaView === "week" ? "is-week-view" : ""}`}>
-            {agendaView === "week" ? (
+          {activeSection === "equipe" && user && (session.role === "owner" || session.role === "manager") && (
+            <TeamStaffManagementPanel
+              user={user}
+              onSaved={() => {
+                void loadSchedule(user, scheduleDate);
+                if (agendaView === "week") setWeekRefresh((current) => current + 1);
+              }}
+            />
+          )}
+
+          {(activeSection === "agenda" || activeSection === "equipe" || activeSection === "horarios") && (
+          <div className={`team-dashboard-grid ${activeSection !== "agenda" || agendaView === "week" ? "is-week-view" : ""} ${activeSection === "agenda" ? "is-agenda-view" : ""}`}>
+            {activeSection === "agenda" && (agendaView === "week" ? (
               <section className="team-card team-week-card" aria-labelledby="team-agenda-title">
                 <div className="team-section-heading">
                   <div>
@@ -1020,15 +1106,15 @@ export default function TeamPanel() {
                   </div>
                 )}
               </section>
-            )}
+            ))}
 
-            <section className="team-card team-hours-card" aria-labelledby="team-hours-title">
+            {(activeSection === "equipe" || activeSection === "horarios") && <section className="team-card team-hours-card" aria-labelledby="team-hours-title">
               <div className="team-section-heading">
                 <div>
                   <span className="eyebrow">EXPEDIENTE SEMANAL</span>
-                  <h2 id="team-hours-title">Horários da equipe</h2>
+                  <h2 id="team-hours-title">{canEditAllSchedules ? "Horários da equipe" : "Meu expediente"}</h2>
                 </div>
-                <span className="team-count">{schedule.staff.length} profissionais</span>
+                <span className="team-count">{canEditAllSchedules ? `${schedule.staff.length} profissionais` : "Seu horário"}</span>
               </div>
 
               {schedule.staff.length === 0 ? (
@@ -1073,9 +1159,10 @@ export default function TeamPanel() {
                   <p className="team-hint">A equipe pode editar o próprio expediente; gerência e proprietário podem editar todos.</p>
                 </>
               )}
-            </section>
+            </section>}
           </div>
-          {user && (
+          )}
+          {activeSection === "clientes" && user && (
             <TeamCustomersPanel
               user={user}
               canExport={session.role === "owner" || session.role === "manager"}
@@ -1086,26 +1173,19 @@ export default function TeamPanel() {
               }}
             />
           )}
-          {user && (session.role === "owner" || session.role === "manager") && (
+          {activeSection === "barbearia" && user && (session.role === "owner" || session.role === "manager") && (
             <TeamShopProfilePanel user={user} />
           )}
-          {user && (session.role === "owner" || session.role === "manager") && <TeamServicesPanel user={user} />}
-          {user && (session.role === "owner" || session.role === "manager") && (
-            <TeamStaffManagementPanel
-              user={user}
-              onSaved={() => {
-                void loadSchedule(user, scheduleDate);
-                if (agendaView === "week") setWeekRefresh((current) => current + 1);
-              }}
-            />
-          )}
-          {user && (session.role === "owner" || session.role === "manager") && (
+          {activeSection === "servicos" && user && (session.role === "owner" || session.role === "manager") && <TeamServicesPanel user={user} />}
+          {activeSection === "reservas" && user && (session.role === "owner" || session.role === "manager") && (
             <TeamBookingPolicyPanel user={user} />
           )}
-          {user && (session.role === "owner" || session.role === "manager") && (
+          {activeSection === "atividade" && user && (session.role === "owner" || session.role === "manager") && (
             <TeamBookingAuditPanel user={user} refreshRevision={auditRevision} />
           )}
-        </>
+            </div>
+          </section>
+        </div>
       )}
     </div>
   );

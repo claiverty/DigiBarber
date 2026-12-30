@@ -4,8 +4,8 @@ import TeamPanel from "@/components/TeamPanel";
 import Brand from "@/components/Brand";
 
 export const metadata: Metadata = {
-  title: "Equipe — DigiBarber",
-  description: "Acesse a agenda e o expediente da equipe DigiBarber.",
+  title: "Painel da barbearia — DigiBarber",
+  description: "Gerencie agenda, equipe, serviços e integrações da barbearia DigiBarber.",
 };
 
 export default function TeamPage() {
