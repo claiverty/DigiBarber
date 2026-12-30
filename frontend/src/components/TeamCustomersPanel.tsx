@@ -29,11 +29,17 @@ function formatBookingDate(value: string) {
   }).format(new Date(value));
 }
 
-async function requestTeam<T>(user: User, path: string, signal?: AbortSignal): Promise<T> {
+async function requestTeam<T>(user: User, path: string, signal?: AbortSignal, init?: RequestInit): Promise<T> {
   if (!apiBase) throw new Error("A API da equipe não está configurada neste endereço.");
   const token = await user.getIdToken();
   const response = await fetch(`${apiBase}${path}`, {
-    headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+    ...init,
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      ...(init?.body ? { "Content-Type": "application/json" } : {}),
+      ...init?.headers,
+    },
     credentials: "omit",
     mode: "cors",
     redirect: "error",
@@ -47,7 +53,15 @@ async function requestTeam<T>(user: User, path: string, signal?: AbortSignal): P
   return payload;
 }
 
-export default function TeamCustomersPanel({ user, canExport = false }: { user: User; canExport?: boolean }) {
+export default function TeamCustomersPanel({
+  user,
+  canExport = false,
+  onDataDeleted,
+}: {
+  user: User;
+  canExport?: boolean;
+  onDataDeleted?: () => void;
+}) {
   const [search, setSearch] = useState("");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [selectedPhone, setSelectedPhone] = useState("");
@@ -56,6 +70,9 @@ export default function TeamCustomersPanel({ user, canExport = false }: { user: 
   const [historyBusy, setHistoryBusy] = useState(false);
   const [customersError, setCustomersError] = useState("");
   const [historyError, setHistoryError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [actionMessage, setActionMessage] = useState("");
+  const [actionError, setActionError] = useState("");
 
   useEffect(() => {
     let controller: AbortController | null = null;
@@ -170,6 +187,40 @@ export default function TeamCustomersPanel({ user, canExport = false }: { user: 
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  async function deleteCustomerData() {
+    if (!canExport || !selectedCustomer || historyBusy || deleting) return;
+    const enteredPhone = window.prompt(
+      `Isso apaga permanentemente o nome, telefone e todos os horários deste cliente (${selectedCustomer.appointmentCount} agendamentos), além dos links de gestão. Mensagens já enviadas não podem ser removidas. Digite o telefone completo para confirmar:`,
+    );
+    if (enteredPhone === null) return;
+    if (enteredPhone.replace(/\D/g, "") !== selectedCustomer.phone) {
+      setActionError("O telefone digitado não corresponde ao cliente selecionado.");
+      return;
+    }
+
+    setDeleting(true);
+    setActionMessage("");
+    setActionError("");
+    try {
+      const payload = await requestTeam<{ deletedBookings?: number }>(
+        user,
+        "/api/team/customers/delete",
+        undefined,
+        { method: "POST", body: JSON.stringify({ phone: selectedCustomer.phone }) },
+      );
+      const deletedBookings = Number(payload.deletedBookings ?? 0);
+      setCustomers((current) => current.filter((customer) => customer.phone !== selectedCustomer.phone));
+      setSelectedPhone("");
+      setAppointments([]);
+      setActionMessage(`Dados removidos; ${deletedBookings} ${deletedBookings === 1 ? "agendamento apagado" : "agendamentos apagados"}.`);
+      onDataDeleted?.();
+    } catch (deleteError) {
+      setActionError(deleteError instanceof Error ? deleteError.message : "Não foi possível remover os dados do cliente.");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   return (
     <section className="team-card team-customers-card" aria-labelledby="team-customers-title">
       <div className="team-section-heading">
@@ -190,6 +241,8 @@ export default function TeamCustomersPanel({ user, canExport = false }: { user: 
         />
       </label>
       {customersError && <p className="team-message team-message-error" role="alert">{customersError}</p>}
+      {actionMessage && <p className="team-message team-message-success" role="status">{actionMessage}</p>}
+      {actionError && <p className="team-message team-message-error" role="alert">{actionError}</p>}
       <div className="team-customers-layout">
         <div className="team-customer-list" aria-label="Clientes encontrados" aria-busy={customersBusy}>
           {customersBusy && <p className="team-empty">Carregando clientes…</p>}
@@ -222,14 +275,24 @@ export default function TeamCustomersPanel({ user, canExport = false }: { user: 
                   <h3>{selectedCustomer.name}</h3>
                   <a href={`tel:${selectedCustomer.phone}`}>{selectedCustomer.phone}</a>
                   {canExport && (
-                    <button
-                      className="team-customer-export-button"
-                      type="button"
-                      onClick={downloadCustomerSummary}
-                      disabled={historyBusy || Boolean(historyError)}
-                    >
-                      {historyBusy ? "Preparando dados…" : "Baixar resumo JSON"}
-                    </button>
+                    <div className="team-customer-actions">
+                      <button
+                        className="team-customer-export-button"
+                        type="button"
+                        onClick={downloadCustomerSummary}
+                        disabled={historyBusy || Boolean(historyError)}
+                      >
+                        {historyBusy ? "Preparando dados…" : "Baixar resumo JSON"}
+                      </button>
+                      <button
+                        className="team-customer-delete-button"
+                        type="button"
+                        onClick={() => void deleteCustomerData()}
+                        disabled={customersBusy || historyBusy || deleting}
+                      >
+                        {deleting ? "Removendo…" : "Excluir dados"}
+                      </button>
+                    </div>
                   )}
                 </div>
                 <div className="team-customer-summary">

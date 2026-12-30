@@ -928,7 +928,17 @@ export default function TeamPanel() {
               )}
             </section>
           </div>
-          {user && <TeamCustomersPanel user={user} canExport={session.role === "owner" || session.role === "manager"} />}
+          {user && (
+            <TeamCustomersPanel
+              user={user}
+              canExport={session.role === "owner" || session.role === "manager"}
+              onDataDeleted={() => {
+                setAuditRevision((current) => current + 1);
+                if (agendaView === "week") setWeekRefresh((current) => current + 1);
+                else void loadSchedule(user, scheduleDate);
+              }}
+            />
+          )}
           {user && (session.role === "owner" || session.role === "manager") && (
             <TeamShopProfilePanel user={user} />
           )}

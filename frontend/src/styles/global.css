@@ -1844,6 +1844,31 @@ button:disabled {
   opacity: .55;
   cursor: wait;
 }
+.team-customer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.team-customer-delete-button {
+  display: block;
+  min-height: 30px;
+  margin-top: 11px;
+  padding: 0 9px;
+  border: 1px solid #d3a29c;
+  border-radius: 5px;
+  color: #8d3c34;
+  background: var(--papel);
+  font: 9px var(--sans);
+  cursor: pointer;
+}
+.team-customer-delete-button:hover:not(:disabled) {
+  border-color: #b65d52;
+  background: #fbf2f0;
+}
+.team-customer-delete-button:disabled {
+  opacity: .55;
+  cursor: wait;
+}
 .team-customer-summary {
   display: flex;
   flex-wrap: wrap;

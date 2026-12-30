@@ -643,6 +643,45 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (request.method === "POST" && requestUrl.pathname === "/api/team/customers/delete") {
+    if (isRateLimited(address, "team-customer-delete", 4)) {
+      sendJson(response, 429, { error: "Muitas solicitações. Aguarde e tente novamente." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      if (member.role !== "owner" && member.role !== "manager") {
+        sendJson(response, 403, { error: "Somente proprietário e gerência podem remover dados de clientes." });
+        return;
+      }
+      const body = await readJson(request);
+      const phone = typeof body?.phone === "string" ? body.phone.replace(/\D/g, "") : "";
+      if (phone.length < 10 || phone.length > 13) {
+        sendJson(response, 400, { error: "Selecione um cliente válido." });
+        return;
+      }
+
+      const result = await pool.query(
+        "select public.delete_demo_team_customer_data($1, $2) as deleted_bookings",
+        [member.email, phone],
+      );
+      const deletedBookings = Number(result.rows[0]?.deleted_bookings ?? 0);
+      if (deletedBookings === 0) {
+        sendJson(response, 404, { error: "Não foram encontrados dados para remover." });
+        return;
+      }
+      sendJson(response, 200, { deletedBookings });
+    } catch (error) {
+      if (error.code === "22023") {
+        sendJson(response, 400, { error: "Selecione um cliente válido." });
+        return;
+      }
+      sendTeamError(response, error, "Não foi possível remover os dados do cliente.");
+    }
+    return;
+  }
+
   if (request.method === "GET" && requestUrl.pathname === "/api/team/services") {
     if (isRateLimited(address, "team-services", 60)) {
       sendJson(response, 429, { error: "Muitas consultas. Tente novamente em instantes." });

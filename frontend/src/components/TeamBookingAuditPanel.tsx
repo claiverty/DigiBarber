@@ -6,7 +6,7 @@ import type { User } from "firebase/auth";
 type AuditEvent = {
   id: string;
   bookingId: string | null;
-  action: "created" | "updated" | "cancelled";
+  action: "created" | "updated" | "cancelled" | "customer_data_deleted";
   actorEmail: string;
   previousStartsAt: string | null;
   startsAt: string | null;
@@ -42,6 +42,9 @@ async function requestTeam<T>(user: User, path: string, signal: AbortSignal): Pr
 }
 
 function describeEvent(event: AuditEvent) {
+  if (event.action === "customer_data_deleted") {
+    return "Dados de um cliente e seus agendamentos foram removidos.";
+  }
   if (event.action === "created") {
     return `Reserva criada para ${event.startsAt ? formatTimestamp(event.startsAt) : "horário indisponível"}.`;
   }
