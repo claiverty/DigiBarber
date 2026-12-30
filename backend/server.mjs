@@ -610,6 +610,101 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (request.method === "GET" && requestUrl.pathname === "/api/team/services") {
+    if (isRateLimited(address, "team-services", 60)) {
+      sendJson(response, 429, { error: "Muitas consultas. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      const result = await pool.query(
+        "select * from public.get_demo_team_services($1)",
+        [member.email],
+      );
+      sendJson(response, 200, {
+        services: result.rows.map((row) => ({
+          id: row.service_id,
+          name: row.service_name,
+          durationMinutes: row.duration_minutes,
+          priceCents: row.price_cents,
+          sortOrder: row.sort_order,
+          isActive: row.is_active,
+        })),
+      });
+    } catch (error) {
+      sendTeamError(response, error, "Não foi possível carregar os serviços.");
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/team/services/save") {
+    if (isRateLimited(address, "team-service-save", 20)) {
+      sendJson(response, 429, { error: "Muitas alterações em pouco tempo. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      const body = await readJson(request);
+      const serviceId = body?.id === null || body?.id === undefined || body?.id === "" ? null : body.id;
+      const name = typeof body?.name === "string" ? body.name.trim() : "";
+      const durationMinutes = body?.durationMinutes;
+      const priceCents = body?.priceCents;
+      if (
+        (serviceId !== null && !uuidPattern.test(serviceId))
+        || name.length < 2
+        || name.length > 80
+        || /[\u0000-\u001f\u007f]/.test(name)
+        || !Number.isInteger(durationMinutes)
+        || durationMinutes < 5
+        || durationMinutes > 480
+        || !Number.isInteger(priceCents)
+        || priceCents < 0
+        || priceCents > 99_999_999
+        || typeof body?.isActive !== "boolean"
+      ) {
+        sendJson(response, 400, { error: "Confira nome, duração, preço e situação do serviço." });
+        return;
+      }
+
+      const result = await pool.query(
+        "select * from public.save_demo_team_service($1, $2::uuid, $3, $4, $5, $6)",
+        [member.email, serviceId, name, durationMinutes, priceCents, body.isActive],
+      );
+      const row = result.rows[0];
+      if (!row) {
+        sendJson(response, 409, { error: "O serviço não pôde ser salvo." });
+        return;
+      }
+      sendJson(response, 200, {
+        service: {
+          id: row.service_id,
+          name: row.service_name,
+          durationMinutes: row.duration_minutes,
+          priceCents: row.price_cents,
+          sortOrder: row.sort_order,
+          isActive: row.is_active,
+        },
+      });
+    } catch (error) {
+      if (error.code === "23505") {
+        sendJson(response, 409, { error: "Já existe um serviço com esse nome." });
+        return;
+      }
+      if (error.code === "22023") {
+        sendJson(response, 400, { error: "Confira nome, duração, preço e situação do serviço." });
+        return;
+      }
+      if (error.code === "P0002") {
+        sendJson(response, 404, { error: "Esse serviço não está mais disponível para edição." });
+        return;
+      }
+      sendTeamError(response, error, "Não foi possível salvar o serviço.");
+    }
+    return;
+  }
+
   if (request.method === "POST" && requestUrl.pathname === "/api/team/schedules/replace") {
     if (isRateLimited(address, "team-schedule-update", 20)) {
       sendJson(response, 429, { error: "Muitas alterações em pouco tempo. Tente novamente em instantes." });

@@ -13,6 +13,7 @@ import TeamBookingForm from "@/components/TeamBookingForm";
 import TeamBookingEditForm from "@/components/TeamBookingEditForm";
 import TeamBlockForm from "@/components/TeamBlockForm";
 import TeamCustomersPanel from "@/components/TeamCustomersPanel";
+import TeamServicesPanel from "@/components/TeamServicesPanel";
 
 type TeamRole = "owner" | "manager" | "barber";
 type TeamSession = { email: string; role: TeamRole; barberId: string | null };
@@ -913,6 +914,7 @@ export default function TeamPanel() {
             </section>
           </div>
           {user && <TeamCustomersPanel user={user} />}
+          {user && (session.role === "owner" || session.role === "manager") && <TeamServicesPanel user={user} />}
         </>
       )}
     </div>
