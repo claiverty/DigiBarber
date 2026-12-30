@@ -542,6 +542,7 @@ const server = createServer(async (request, response) => {
           startsAt: row.starts_at,
           endsAt: row.ends_at,
           status: row.status,
+          whatsappConsent: row.whatsapp_consent,
         })),
         staff: [...staffById.values()],
         blocks: blocksResult.rows.map((row) => ({

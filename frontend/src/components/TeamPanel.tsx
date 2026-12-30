@@ -33,6 +33,7 @@ type Appointment = {
   startsAt: string;
   endsAt: string;
   status: "pending" | "confirmed" | "cancelled";
+  whatsappConsent: boolean;
 };
 type ScheduleBlock = {
   id: string;
@@ -799,6 +800,11 @@ export default function TeamPanel() {
                                   <span>{appointment.serviceName}</span>
                                   {staffFilter === "all" && <small>{appointment.barberName}</small>}
                                   <a href={`tel:${appointment.customerPhone}`}>{appointment.customerPhone}</a>
+                                  {appointment.status !== "cancelled" && (
+                                    <small className={`team-whatsapp-consent ${appointment.whatsappConsent ? "is-allowed" : "is-denied"}`}>
+                                      WhatsApp {appointment.whatsappConsent ? "autorizado" : "sem aceite"}
+                                    </small>
+                                  )}
                                   {appointment.status === "pending" && (
                                     <div className="team-week-appointment-actions">
                                       {session.role !== "barber" && <button type="button" onClick={() => void confirmAppointment(appointment)} aria-label={`Confirmar pedido de ${appointment.customerName}`}>Confirmar</button>}
@@ -866,6 +872,11 @@ export default function TeamPanel() {
                           </div>
                           <p>{appointment.serviceName} <span>·</span> {appointment.barberName}</p>
                           <a href={`tel:${appointment.customerPhone}`} className="team-phone">{appointment.customerPhone}</a>
+                          {appointment.status !== "cancelled" && (
+                            <small className={`team-whatsapp-consent ${appointment.whatsappConsent ? "is-allowed" : "is-denied"}`}>
+                              WhatsApp {appointment.whatsappConsent ? "autorizado" : "sem aceite"}
+                            </small>
+                          )}
                         </div>
                         {appointment.status === "pending" && (
                           <div className="team-appointment-actions">

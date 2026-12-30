@@ -2476,6 +2476,19 @@ button:disabled {
   color: var(--tinta-3);
   font: 9px var(--mono);
 }
+.team-whatsapp-consent {
+  display: block;
+  margin-top: 5px;
+  color: var(--tinta-3);
+  font-size: 8px;
+  line-height: 1.35;
+}
+.team-whatsapp-consent.is-allowed {
+  color: var(--ok);
+}
+.team-week-appointment .team-whatsapp-consent {
+  white-space: nowrap;
+}
 .team-cancel-button,.team-add-shift,.team-remove-shift {
   border: 0;
   color: var(--tinta-3);
