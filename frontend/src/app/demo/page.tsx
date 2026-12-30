@@ -63,6 +63,7 @@ type BookingResponse = {
     barberName: string;
     startsAt: string;
     endsAt: string;
+    status: "pending" | "confirmed" | "cancelled";
     managementToken: string;
   };
 };
@@ -593,9 +594,34 @@ export default function DemoPage() {
               </details>
             </fieldset>
             {submissionError && <p className="booking-inline-message" role="alert">{submissionError}</p>}
-            <button className="button button-dark booking-submit" disabled={!canConfirm} type="submit">{isSubmitting ? "Confirmando…" : "Confirmar horário"} <span aria-hidden="true">↗</span></button>
+            <button className="button button-dark booking-submit" disabled={!canConfirm} type="submit">{isSubmitting ? "Agendando…" : "Agendar horário"} <span aria-hidden="true">↗</span></button>
             <p className="booking-privacy">{isConnectedDemo ? "Seu contato será salvo no Supabase de desenvolvimento. O link de gerenciamento dá acesso a esta reserva; nenhuma mensagem será enviada." : "Esta demonstração usa dados de exemplo e não grava suas informações."}</p>
-          </> : <div className="booking-success"><span className="success-check">✓</span><span className="eyebrow">{booking ? "RESERVA DE TESTE CONFIRMADA" : "PRÉVIA DE CONFIRMAÇÃO"}</span><h2>Fechou, {name.split(" ")[0]}.</h2>{booking ? <><p><strong>{booking.serviceName}</strong> com <strong>{booking.barberName}</strong> ficou reservado para <strong>{formatBookingDate(booking.startsAt)}</strong>.</p>{shopProfile.publicAddress && <div className="success-detail"><span>ENDEREÇO</span><b>{shopProfile.publicAddress}</b></div>}{shopProfile.bookingInstructions && <p className="booking-privacy">{shopProfile.bookingInstructions}</p>}<div className="success-detail"><span>REFERÊNCIA</span><b>{booking.id.slice(0, 8).toUpperCase()}</b></div><div className="success-detail"><span>WHATSAPP</span><b>Nenhuma mensagem foi enviada</b></div><div className="success-detail"><span>GERENCIAR</span><a className="booking-manage-link" href={`/demo/#manage=${booking.managementToken}`}>Abrir link privado ↗</a></div><p className="booking-privacy">Guarde este link. Quem tiver acesso pode consultar, remarcar ou cancelar a reserva.</p></> : <><p>Na versão conectada, sua reserva de <strong>{selectedService?.name}</strong> com <strong>{selectedBarber?.name}</strong> para <strong>{selectedDay?.title.toLowerCase()} às {time}</strong> seria confirmada por WhatsApp.</p><div className="success-detail"><span>WHATSAPP</span><b>{phone}</b></div><div className="success-detail"><span>LEMBRETE</span><b>1 hora antes do horário</b></div></>}<button type="button" className="text-link" onClick={resetDemo}>Fazer outra demonstração ↺</button></div>}
+          </> : <div className="booking-success">
+            <span className="success-check">✓</span>
+            <span className="eyebrow">
+              {booking?.status === "pending" ? "PEDIDO AGUARDANDO CONFIRMAÇÃO" : booking ? "RESERVA DE TESTE CONFIRMADA" : "PRÉVIA DE CONFIRMAÇÃO"}
+            </span>
+            <h2>{booking?.status === "pending" ? `Pedido recebido, ${name.split(" ")[0]}.` : `Fechou, ${name.split(" ")[0]}.`}</h2>
+            {booking ? <>
+              <p>
+                <strong>{booking.serviceName}</strong> com <strong>{booking.barberName}</strong>{" "}
+                {booking.status === "pending" ? "está aguardando confirmação para" : "ficou reservado para"}{" "}
+                <strong>{formatBookingDate(booking.startsAt)}</strong>.
+              </p>
+              {booking.status === "pending" && <p className="booking-privacy">O horário fica reservado enquanto a equipe analisa o pedido. Você pode cancelar pelo link privado.</p>}
+              {shopProfile.publicAddress && <div className="success-detail"><span>ENDEREÇO</span><b>{shopProfile.publicAddress}</b></div>}
+              {shopProfile.bookingInstructions && <p className="booking-privacy">{shopProfile.bookingInstructions}</p>}
+              <div className="success-detail"><span>REFERÊNCIA</span><b>{booking.id.slice(0, 8).toUpperCase()}</b></div>
+              <div className="success-detail"><span>WHATSAPP</span><b>Nenhuma mensagem foi enviada</b></div>
+              <div className="success-detail"><span>GERENCIAR</span><a className="booking-manage-link" href={`/demo/#manage=${booking.managementToken}`}>Abrir link privado ↗</a></div>
+              <p className="booking-privacy">Guarde este link. Quem tiver acesso pode consultar, remarcar ou cancelar a reserva.</p>
+            </> : <>
+              <p>Na versão conectada, sua reserva de <strong>{selectedService?.name}</strong> com <strong>{selectedBarber?.name}</strong> para <strong>{selectedDay?.title.toLowerCase()} às {time}</strong> seria confirmada por WhatsApp.</p>
+              <div className="success-detail"><span>WHATSAPP</span><b>{phone}</b></div>
+              <div className="success-detail"><span>LEMBRETE</span><b>1 hora antes do horário</b></div>
+            </>}
+            <button type="button" className="text-link" onClick={resetDemo}>Fazer outra demonstração ↺</button>
+          </div>}
         </form>
       </section>
       {catalogApiUrl && <BookingManager apiUrl={catalogApiUrl} />}

@@ -868,6 +868,7 @@ const server = createServer(async (request, response) => {
           cancellationCutoffMinutes: row.cancellation_cutoff_minutes,
           rescheduleCutoffMinutes: row.reschedule_cutoff_minutes,
           customerDataRetentionDays: row.customer_data_retention_days,
+          requireManualConfirmation: row.require_manual_confirmation,
         },
       });
     } catch (error) {
@@ -895,6 +896,7 @@ const server = createServer(async (request, response) => {
       const cancellationCutoffMinutes = body?.cancellationCutoffMinutes;
       const rescheduleCutoffMinutes = body?.rescheduleCutoffMinutes;
       const customerDataRetentionDays = body?.customerDataRetentionDays ?? null;
+      const requireManualConfirmation = body?.requireManualConfirmation;
       if (
         !Number.isInteger(minimumNoticeMinutes)
         || minimumNoticeMinutes < 30
@@ -913,14 +915,15 @@ const server = createServer(async (request, response) => {
           || customerDataRetentionDays < 1
           || customerDataRetentionDays > 3650
         ))
+        || typeof requireManualConfirmation !== "boolean"
       ) {
-        sendJson(response, 400, { error: "Confira os prazos de agendamento e a retenção entre 1 e 3650 dias, ou deixe-a desativada." });
+        sendJson(response, 400, { error: "Confira os prazos, a retenção entre 1 e 3650 dias ou a confirmação manual." });
         return;
       }
 
       const result = await pool.query(
-        "select * from public.save_demo_booking_policy($1, $2, $3::smallint, $4, $5, $6::smallint)",
-        [member.email, minimumNoticeMinutes, maximumAdvanceDays, cancellationCutoffMinutes, rescheduleCutoffMinutes, customerDataRetentionDays],
+        "select * from public.save_demo_booking_policy($1, $2, $3::smallint, $4, $5, $6::smallint, $7::boolean)",
+        [member.email, minimumNoticeMinutes, maximumAdvanceDays, cancellationCutoffMinutes, rescheduleCutoffMinutes, customerDataRetentionDays, requireManualConfirmation],
       );
       const row = result.rows[0];
       if (!row) {
@@ -934,6 +937,7 @@ const server = createServer(async (request, response) => {
           cancellationCutoffMinutes: row.cancellation_cutoff_minutes,
           rescheduleCutoffMinutes: row.reschedule_cutoff_minutes,
           customerDataRetentionDays: row.customer_data_retention_days,
+          requireManualConfirmation: row.require_manual_confirmation,
         },
       });
     } catch (error) {
@@ -1186,7 +1190,7 @@ const server = createServer(async (request, response) => {
       }
 
       const result = await pool.query(
-        "select public.cancel_demo_team_booking($1, $2::uuid) as cancelled",
+        "select public.cancel_demo_team_booking_with_pending($1, $2::uuid) as cancelled",
         [member.email, body.bookingId],
       );
       if (result.rows[0]?.cancelled !== true) {
@@ -1196,6 +1200,39 @@ const server = createServer(async (request, response) => {
       sendJson(response, 200, { status: "cancelled" });
     } catch (error) {
       sendTeamError(response, error, "Não foi possível cancelar a reserva.");
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/team/bookings/confirm") {
+    if (isRateLimited(address, "team-booking-confirm", 12)) {
+      sendJson(response, 429, { error: "Muitas tentativas. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      if (member.role !== "owner" && member.role !== "manager") {
+        sendJson(response, 403, { error: "Somente proprietário e gerência podem confirmar pedidos." });
+        return;
+      }
+      const body = await readJson(request);
+      if (!uuidPattern.test(body?.bookingId ?? "")) {
+        sendJson(response, 400, { error: "Pedido inválido." });
+        return;
+      }
+
+      const result = await pool.query(
+        "select public.confirm_demo_team_booking($1, $2::uuid) as confirmed",
+        [member.email, body.bookingId],
+      );
+      if (result.rows[0]?.confirmed !== true) {
+        sendJson(response, 409, { error: "Este pedido não está mais aguardando confirmação." });
+        return;
+      }
+      sendJson(response, 200, { status: "confirmed" });
+    } catch (error) {
+      sendTeamError(response, error, "Não foi possível confirmar o pedido.");
     }
     return;
   }
@@ -1639,8 +1676,8 @@ const server = createServer(async (request, response) => {
       }
 
       const result = await pool.query(
-        `select booking_id, service_id, service_name, barber_id, barber_name, starts_at, ends_at
-         from public.create_demo_booking(
+        `select booking_id, service_id, service_name, barber_id, barber_name, starts_at, ends_at, status
+         from public.create_demo_booking_with_policy(
            $1::uuid, $2::uuid, $3::date, $4::time, $5::text, $6::text,
            $7::boolean, $8::uuid, $9::bytea
          )`,
@@ -1671,6 +1708,7 @@ const server = createServer(async (request, response) => {
           barberName: booking.barber_name,
           startsAt: booking.starts_at,
           endsAt: booking.ends_at,
+          status: booking.status,
           managementToken,
         },
       });
@@ -1754,7 +1792,7 @@ const server = createServer(async (request, response) => {
       const result = await pool.query(
         `select booking_id, service_id, service_name, barber_id, barber_name,
                 starts_at, ends_at, status
-         from public.cancel_demo_booking_with_policy($1::bytea)`,
+         from public.cancel_demo_booking_with_pending($1::bytea)`,
         [hashManagementToken(managementToken)],
       );
       const booking = result.rows[0];

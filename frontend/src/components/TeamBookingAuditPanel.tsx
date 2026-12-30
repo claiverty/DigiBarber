@@ -6,7 +6,7 @@ import type { User } from "firebase/auth";
 type AuditEvent = {
   id: string;
   bookingId: string | null;
-  action: "created" | "updated" | "cancelled" | "customer_data_deleted";
+  action: "created" | "updated" | "cancelled" | "confirmed" | "customer_data_deleted";
   actorEmail: string;
   previousStartsAt: string | null;
   startsAt: string | null;
@@ -50,6 +50,9 @@ function describeEvent(event: AuditEvent) {
   }
   if (event.action === "cancelled") {
     return `Reserva cancelada${event.previousStartsAt ? ` · horário anterior ${formatTimestamp(event.previousStartsAt)}` : ""}.`;
+  }
+  if (event.action === "confirmed") {
+    return `Pedido de horário confirmado${event.startsAt ? ` · ${formatTimestamp(event.startsAt)}` : ""}.`;
   }
   if (event.previousStartsAt && event.startsAt && event.previousStartsAt !== event.startsAt) {
     return `Horário alterado: ${formatTimestamp(event.previousStartsAt)} → ${formatTimestamp(event.startsAt)}.`;

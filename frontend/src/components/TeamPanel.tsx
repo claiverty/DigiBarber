@@ -32,7 +32,7 @@ type Appointment = {
   barberName: string;
   startsAt: string;
   endsAt: string;
-  status: "confirmed" | "cancelled";
+  status: "pending" | "confirmed" | "cancelled";
 };
 type ScheduleBlock = {
   id: string;
@@ -436,6 +436,25 @@ export default function TeamPanel() {
     }
   }
 
+  async function confirmAppointment(appointment: Appointment) {
+    if (!user || !window.confirm(`Confirmar o pedido de horário de ${appointment.customerName}?`)) return;
+    setNotice("");
+    try {
+      await requestTeam(user, "/api/team/bookings/confirm", {
+        method: "POST",
+        body: JSON.stringify({ bookingId: appointment.id }),
+      });
+      setAuditRevision((current) => current + 1);
+      setNotice("Pedido confirmado; o horário segue reservado.");
+      if (agendaView === "week") setWeekRefresh((current) => current + 1);
+      else await loadSchedule(user, scheduleDate);
+    } catch (error) {
+      const message = getErrorMessage(error, "Não foi possível confirmar o pedido.");
+      if (agendaView === "week") setWeekError(message);
+      else setScheduleError(message);
+    }
+  }
+
   async function deleteScheduleBlock(block: ScheduleBlock) {
     if (!user || !session) return;
     if (!window.confirm(`Remover o bloqueio de ${formatTimestampDate(block.startsAt)}?`)) return;
@@ -767,7 +786,7 @@ export default function TeamPanel() {
                         <section className={`team-week-day ${date === scheduleDate ? "is-selected" : ""}`} key={date} aria-label={formatDateLabel(date)}>
                           <button className="team-week-day-heading" type="button" onClick={() => { setScheduleDate(date); setAgendaView("day"); }}>
                             <span>{formatWeekDate(date)}</span>
-                            <small>{appointments.filter((item) => item.status === "confirmed").length} marcados</small>
+                            <small>{appointments.filter((item) => item.status === "confirmed").length} marcados · {appointments.filter((item) => item.status === "pending").length} aguardando</small>
                           </button>
                           {appointments.length === 0 && blocks.length === 0 ? (
                             <p className="team-week-empty">Livre</p>
@@ -780,6 +799,12 @@ export default function TeamPanel() {
                                   <span>{appointment.serviceName}</span>
                                   {staffFilter === "all" && <small>{appointment.barberName}</small>}
                                   <a href={`tel:${appointment.customerPhone}`}>{appointment.customerPhone}</a>
+                                  {appointment.status === "pending" && (
+                                    <div className="team-week-appointment-actions">
+                                      {session.role !== "barber" && <button type="button" onClick={() => void confirmAppointment(appointment)} aria-label={`Confirmar pedido de ${appointment.customerName}`}>Confirmar</button>}
+                                      <button type="button" onClick={() => void cancelAppointment(appointment)} aria-label={`Cancelar pedido de ${appointment.customerName}`}>Cancelar</button>
+                                    </div>
+                                  )}
                                   {appointment.status === "confirmed" && (
                                     <div className="team-week-appointment-actions">
                                       <button type="button" onClick={() => openAppointmentEditor(appointment)} aria-label={`Editar horário de ${appointment.customerName}`}>
@@ -820,7 +845,7 @@ export default function TeamPanel() {
                     <span className="eyebrow">{formatDateLabel(scheduleDate)}</span>
                     <h2 id="team-agenda-title">Agenda do dia</h2>
                   </div>
-                  <span className="team-count">{visibleAppointments.filter((item) => item.status === "confirmed").length} horários</span>
+                  <span className="team-count">{visibleAppointments.filter((item) => item.status === "confirmed").length} horários · {visibleAppointments.filter((item) => item.status === "pending").length} aguardando</span>
                 </div>
 
                 {scheduleBusy && <p className="team-empty">Atualizando a agenda…</p>}
@@ -835,11 +860,19 @@ export default function TeamPanel() {
                         <div className="team-appointment-main">
                           <div className="team-appointment-title">
                             <h3>{appointment.customerName}</h3>
-                            <span className={`team-status ${appointment.status}`}>{appointment.status === "confirmed" ? "Confirmado" : "Cancelado"}</span>
+                            <span className={`team-status ${appointment.status}`}>
+                              {appointment.status === "confirmed" ? "Confirmado" : appointment.status === "pending" ? "Aguardando confirmação" : "Cancelado"}
+                            </span>
                           </div>
                           <p>{appointment.serviceName} <span>·</span> {appointment.barberName}</p>
                           <a href={`tel:${appointment.customerPhone}`} className="team-phone">{appointment.customerPhone}</a>
                         </div>
+                        {appointment.status === "pending" && (
+                          <div className="team-appointment-actions">
+                            {session.role !== "barber" && <button className="team-cancel-button" type="button" onClick={() => void confirmAppointment(appointment)}>Confirmar</button>}
+                            <button className="team-cancel-button" type="button" onClick={() => void cancelAppointment(appointment)}>Cancelar</button>
+                          </div>
+                        )}
                         {appointment.status === "confirmed" && (
                           <div className="team-appointment-actions">
                             <button className="team-cancel-button" type="button" onClick={() => openAppointmentEditor(appointment)} aria-label={`Editar horário de ${appointment.customerName}`}>

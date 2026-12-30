@@ -10,7 +10,7 @@ type ManagedBooking = {
   barberName: string;
   startsAt: string;
   endsAt: string;
-  status: "confirmed" | "cancelled";
+  status: "pending" | "confirmed" | "cancelled";
 };
 
 type BookingPayload = {
@@ -235,9 +235,14 @@ export default function BookingManager({ apiUrl }: { apiUrl?: string }) {
     }
   }
 
-  const canManage = Boolean(
+  const canReschedule = Boolean(
     booking
     && booking.status === "confirmed"
+    && new Date(booking.startsAt).getTime() > Date.now(),
+  );
+  const canCancel = Boolean(
+    booking
+    && (booking.status === "pending" || booking.status === "confirmed")
     && new Date(booking.startsAt).getTime() > Date.now(),
   );
 
@@ -286,13 +291,14 @@ export default function BookingManager({ apiUrl }: { apiUrl?: string }) {
                 <p>{formatBookingDate(booking.startsAt)}</p>
               </div>
               <span className={`booking-manager-status ${booking.status}`}>
-                {booking.status === "confirmed" ? "Confirmada" : "Cancelada"}
+                {booking.status === "pending" ? "Aguardando confirmação" : booking.status === "confirmed" ? "Confirmada" : "Cancelada"}
               </span>
             </div>
 
-            {canManage ? (
+            {booking.status === "pending" && <p className="booking-manager-hint">A equipe ainda precisa confirmar este pedido. O horário fica reservado enquanto isso.</p>}
+            {canCancel ? (
               <div className="booking-manager-actions">
-                <form onSubmit={rescheduleBooking}>
+                {canReschedule && <form onSubmit={rescheduleBooking}>
                   <fieldset className="booking-field">
                     <legend>Escolha outro horário</legend>
                     <div className="booking-manager-date-row">
@@ -338,7 +344,7 @@ export default function BookingManager({ apiUrl }: { apiUrl?: string }) {
                   >
                     {actionPending === "reschedule" ? "Remarcando…" : "Remarcar horário"}
                   </button>
-                </form>
+                </form>}
 
                 <div className="booking-manager-cancel">
                   {!confirmingCancel ? (

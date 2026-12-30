@@ -9,6 +9,7 @@ type BookingPolicy = {
   cancellationCutoffMinutes: number;
   rescheduleCutoffMinutes: number;
   customerDataRetentionDays: number | null;
+  requireManualConfirmation: boolean;
 };
 
 const defaults: BookingPolicy = {
@@ -17,6 +18,7 @@ const defaults: BookingPolicy = {
   cancellationCutoffMinutes: 0,
   rescheduleCutoffMinutes: 0,
   customerDataRetentionDays: null,
+  requireManualConfirmation: false,
 };
 
 const apiBase = (process.env.NEXT_PUBLIC_TEAM_API_URL || process.env.NEXT_PUBLIC_CATALOG_API_URL || "").replace(/\/$/, "");
@@ -126,9 +128,11 @@ export default function TeamBookingPolicyPanel({ user }: { user: User }) {
       });
       setPolicy(payload.policy);
       setSavedRetentionDays(payload.policy.customerDataRetentionDays ?? null);
-      setNotice(payload.policy.customerDataRetentionDays === null
-        ? "Regras atualizadas; retenção automática desativada."
-        : `Regras atualizadas; retenção de ${payload.policy.customerDataRetentionDays} dias ativa.`);
+      setNotice(`${payload.policy.requireManualConfirmation
+        ? "Novos pedidos aguardam confirmação da equipe."
+        : "Novos pedidos são confirmados automaticamente."} ${payload.policy.customerDataRetentionDays === null
+        ? "Retenção automática desativada."
+        : `Retenção de ${payload.policy.customerDataRetentionDays} dias ativa.`}`);
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Não foi possível salvar as regras.");
     } finally {
@@ -230,11 +234,26 @@ export default function TeamBookingPolicyPanel({ user }: { user: User }) {
             <small>dias após o fim do horário</small>
           </span>
         </label>
+        <label className="team-policy-manual-field">
+          <input
+            type="checkbox"
+            checked={policy.requireManualConfirmation}
+            onChange={(event) => setPolicy((current) => ({
+              ...current,
+              requireManualConfirmation: event.target.checked,
+            }))}
+            disabled={busy || saving}
+          />
+          <span>
+            <strong>Confirmar novos pedidos manualmente</strong>
+            <small>O pedido ocupa o horário até a equipe confirmar ou cancelar.</small>
+          </span>
+        </label>
         <button className="button button-dark team-booking-policy-save" type="submit" disabled={busy || saving}>
           {busy ? "Carregando…" : saving ? "Salvando…" : "Salvar regras"}<span aria-hidden="true">↗</span>
         </button>
       </form>
-      <p className="team-customer-note">Os prazos se aplicam aos novos horários e ao link privado do cliente. Use 0 para permitir cancelamento ou remarcação até o horário começar. A retenção fica desativada quando o campo está vazio; se ativada, a API apaga reservas encerradas e seus dados a cada hora. A equipe ainda pode ajustar a agenda pelo painel.</p>
+      <p className="team-customer-note">Os prazos se aplicam aos novos horários e ao link privado do cliente. Use 0 para permitir cancelamento ou remarcação até o horário começar. Com confirmação manual, novos pedidos ficam aguardando na agenda e só geram a confirmação após a aprovação. A retenção fica desativada quando o campo está vazio; se ativada, a API apaga reservas encerradas e seus dados a cada hora.</p>
     </section>
   );
 }

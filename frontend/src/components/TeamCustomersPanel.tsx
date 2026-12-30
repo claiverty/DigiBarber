@@ -16,7 +16,7 @@ type CustomerAppointment = {
   barberName: string;
   startsAt: string;
   endsAt: string;
-  status: "confirmed" | "cancelled";
+  status: "pending" | "confirmed" | "cancelled";
 };
 
 const apiBase = (process.env.NEXT_PUBLIC_TEAM_API_URL || process.env.NEXT_PUBLIC_CATALOG_API_URL || "").replace(/\/$/, "");
@@ -318,7 +318,7 @@ export default function TeamCustomersPanel({
                         <span>{formatBookingDate(appointment.startsAt)}</span>
                       </div>
                       <span className={`team-status ${appointment.status}`}>
-                        {appointment.status === "confirmed" ? "Confirmado" : "Cancelado"}
+                        {appointment.status === "pending" ? "Aguardando confirmação" : appointment.status === "confirmed" ? "Confirmado" : "Cancelado"}
                       </span>
                     </article>
                   ))}

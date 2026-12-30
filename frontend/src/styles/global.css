@@ -1550,6 +1550,34 @@ button:disabled {
   grid-column: 1/-1;
   max-width: 520px;
 }
+.team-policy-manual-field {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 12px;
+  border: 1px solid var(--linha);
+  border-radius: 5px;
+  color: var(--tinta);
+  background: var(--rebaixo);
+  cursor: pointer;
+}
+.team-policy-manual-field input {
+  margin: 2px 0 0;
+  accent-color: var(--acao);
+}
+.team-policy-manual-field span {
+  display: grid;
+  gap: 4px;
+}
+.team-policy-manual-field strong {
+  font-size: 10px;
+}
+.team-policy-manual-field small {
+  color: var(--tinta-3);
+  font-size: 9px;
+  line-height: 1.5;
+}
 .team-booking-policy-save {
   grid-column: 1/-1;
   min-width: 170px;
@@ -2397,6 +2425,10 @@ button:disabled {
 .team-status.cancelled {
   background: var(--rebaixo);
   color: var(--tinta-3);
+}
+.team-status.pending {
+  background: #f6edcd;
+  color: #87661d;
 }
 .team-appointment-main p,.team-phone {
   display: block;
