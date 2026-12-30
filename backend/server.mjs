@@ -151,6 +151,8 @@ function getNotificationFailure(error) {
 
 let notificationWorkerRunning = false;
 let notificationWorkerTimer = null;
+let retentionWorkerRunning = false;
+let retentionWorkerTimer = null;
 
 async function processWhatsAppNotificationBatch() {
   if (!whatsappNotificationsEnabled || notificationWorkerRunning) return;
@@ -189,6 +191,22 @@ async function processWhatsAppNotificationBatch() {
     console.error("WhatsApp notification worker could not process the queue.");
   } finally {
     notificationWorkerRunning = false;
+  }
+}
+
+async function processExpiredCustomerData() {
+  if (retentionWorkerRunning) return;
+  retentionWorkerRunning = true;
+  try {
+    const result = await pool.query("select public.purge_expired_demo_customer_data() as deleted_bookings");
+    const deletedBookings = Number(result.rows[0]?.deleted_bookings ?? 0);
+    if (deletedBookings > 0) {
+      console.log(`Customer data retention removed ${deletedBookings} expired bookings.`);
+    }
+  } catch {
+    console.error("Customer data retention could not complete.");
+  } finally {
+    retentionWorkerRunning = false;
   }
 }
 
@@ -849,6 +867,7 @@ const server = createServer(async (request, response) => {
           maximumAdvanceDays: row.maximum_advance_days,
           cancellationCutoffMinutes: row.cancellation_cutoff_minutes,
           rescheduleCutoffMinutes: row.reschedule_cutoff_minutes,
+          customerDataRetentionDays: row.customer_data_retention_days,
         },
       });
     } catch (error) {
@@ -875,6 +894,7 @@ const server = createServer(async (request, response) => {
       const maximumAdvanceDays = body?.maximumAdvanceDays;
       const cancellationCutoffMinutes = body?.cancellationCutoffMinutes;
       const rescheduleCutoffMinutes = body?.rescheduleCutoffMinutes;
+      const customerDataRetentionDays = body?.customerDataRetentionDays ?? null;
       if (
         !Number.isInteger(minimumNoticeMinutes)
         || minimumNoticeMinutes < 30
@@ -888,14 +908,19 @@ const server = createServer(async (request, response) => {
         || !Number.isInteger(rescheduleCutoffMinutes)
         || rescheduleCutoffMinutes < 0
         || rescheduleCutoffMinutes > 10080
+        || (customerDataRetentionDays !== null && (
+          !Number.isInteger(customerDataRetentionDays)
+          || customerDataRetentionDays < 1
+          || customerDataRetentionDays > 3650
+        ))
       ) {
-        sendJson(response, 400, { error: "Confira os prazos: antecedência de 30 min a 7 dias, janela de 1 a 60 dias e cortes de até 7 dias." });
+        sendJson(response, 400, { error: "Confira os prazos de agendamento e a retenção entre 1 e 3650 dias, ou deixe-a desativada." });
         return;
       }
 
       const result = await pool.query(
-        "select * from public.save_demo_booking_policy($1, $2, $3::smallint, $4, $5)",
-        [member.email, minimumNoticeMinutes, maximumAdvanceDays, cancellationCutoffMinutes, rescheduleCutoffMinutes],
+        "select * from public.save_demo_booking_policy($1, $2, $3::smallint, $4, $5, $6::smallint)",
+        [member.email, minimumNoticeMinutes, maximumAdvanceDays, cancellationCutoffMinutes, rescheduleCutoffMinutes, customerDataRetentionDays],
       );
       const row = result.rows[0];
       if (!row) {
@@ -908,6 +933,7 @@ const server = createServer(async (request, response) => {
           maximumAdvanceDays: row.maximum_advance_days,
           cancellationCutoffMinutes: row.cancellation_cutoff_minutes,
           rescheduleCutoffMinutes: row.reschedule_cutoff_minutes,
+          customerDataRetentionDays: row.customer_data_retention_days,
         },
       });
     } catch (error) {
@@ -1833,6 +1859,9 @@ server.listen(port, host, () => {
     notificationWorkerTimer = setInterval(() => void processWhatsAppNotificationBatch(), 15_000);
     notificationWorkerTimer.unref();
   }
+  void processExpiredCustomerData();
+  retentionWorkerTimer = setInterval(() => void processExpiredCustomerData(), 60 * 60 * 1000);
+  retentionWorkerTimer.unref();
 });
 
 let isShuttingDown = false;
@@ -1841,6 +1870,7 @@ async function shutdown() {
   if (isShuttingDown) return;
   isShuttingDown = true;
   if (notificationWorkerTimer) clearInterval(notificationWorkerTimer);
+  if (retentionWorkerTimer) clearInterval(retentionWorkerTimer);
   server.close();
   await pool.end();
 }

@@ -1523,6 +1523,10 @@ button:disabled {
   font: 8px var(--mono);
   white-space: nowrap;
 }
+.team-policy-retention-field {
+  grid-column: 1/-1;
+  max-width: 520px;
+}
 .team-booking-policy-save {
   grid-column: 1/-1;
   min-width: 170px;

@@ -8,6 +8,7 @@ type BookingPolicy = {
   maximumAdvanceDays: number;
   cancellationCutoffMinutes: number;
   rescheduleCutoffMinutes: number;
+  customerDataRetentionDays: number | null;
 };
 
 const defaults: BookingPolicy = {
@@ -15,6 +16,7 @@ const defaults: BookingPolicy = {
   maximumAdvanceDays: 60,
   cancellationCutoffMinutes: 0,
   rescheduleCutoffMinutes: 0,
+  customerDataRetentionDays: null,
 };
 
 const apiBase = (process.env.NEXT_PUBLIC_TEAM_API_URL || process.env.NEXT_PUBLIC_CATALOG_API_URL || "").replace(/\/$/, "");
@@ -54,11 +56,18 @@ function rangeError(policy: BookingPolicy) {
       return "Os prazos de cancelamento e remarcação precisam ficar entre 0 e 7 dias.";
     }
   }
+  if (policy.customerDataRetentionDays !== null
+    && (!Number.isInteger(policy.customerDataRetentionDays)
+      || policy.customerDataRetentionDays < 1
+      || policy.customerDataRetentionDays > 3650)) {
+    return "A retenção precisa ficar entre 1 e 3650 dias ou permanecer desativada.";
+  }
   return "";
 }
 
 export default function TeamBookingPolicyPanel({ user }: { user: User }) {
   const [policy, setPolicy] = useState(defaults);
+  const [savedRetentionDays, setSavedRetentionDays] = useState<number | null>(null);
   const [busy, setBusy] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -70,7 +79,14 @@ export default function TeamBookingPolicyPanel({ user }: { user: User }) {
     setError("");
     void requestTeam<{ policy?: BookingPolicy }>(user, "/api/team/booking-policy")
       .then((payload) => {
-        if (mounted && payload.policy) setPolicy(payload.policy);
+        if (!mounted || !payload.policy) return;
+        const nextPolicy = {
+          ...defaults,
+          ...payload.policy,
+          customerDataRetentionDays: payload.policy.customerDataRetentionDays ?? null,
+        };
+        setPolicy(nextPolicy);
+        setSavedRetentionDays(nextPolicy.customerDataRetentionDays);
       })
       .catch((loadError: unknown) => {
         if (mounted) setError(loadError instanceof Error ? loadError.message : "Não foi possível carregar as regras.");
@@ -96,6 +112,11 @@ export default function TeamBookingPolicyPanel({ user }: { user: User }) {
       setError(validationError);
       return;
     }
+    const retentionMayDeleteNow = policy.customerDataRetentionDays !== null
+      && (savedRetentionDays === null || policy.customerDataRetentionDays < savedRetentionDays);
+    if (retentionMayDeleteNow && !window.confirm(
+      `A próxima limpeza pode apagar agendamentos encerrados há mais de ${policy.customerDataRetentionDays} dias, inclusive nome, telefone e links de gestão. Ativar esse prazo agora?`,
+    )) return;
 
     setSaving(true);
     try {
@@ -104,7 +125,10 @@ export default function TeamBookingPolicyPanel({ user }: { user: User }) {
         body: JSON.stringify(policy),
       });
       setPolicy(payload.policy);
-      setNotice("Regras de agendamento atualizadas.");
+      setSavedRetentionDays(payload.policy.customerDataRetentionDays ?? null);
+      setNotice(payload.policy.customerDataRetentionDays === null
+        ? "Regras atualizadas; retenção automática desativada."
+        : `Regras atualizadas; retenção de ${payload.policy.customerDataRetentionDays} dias ativa.`);
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Não foi possível salvar as regras.");
     } finally {
@@ -187,11 +211,30 @@ export default function TeamBookingPolicyPanel({ user }: { user: User }) {
             <small>minutos antes do horário</small>
           </span>
         </label>
+        <label className="team-service-field team-policy-retention-field">
+          Apagar dados após
+          <span className="team-policy-input-wrap">
+            <input
+              type="number"
+              min={1}
+              max={3650}
+              step={1}
+              value={policy.customerDataRetentionDays ?? ""}
+              onChange={(event) => setPolicy((current) => ({
+                ...current,
+                customerDataRetentionDays: event.target.value === "" ? null : Number(event.target.value),
+              }))}
+              disabled={busy || saving}
+              placeholder="Desativada"
+            />
+            <small>dias após o fim do horário</small>
+          </span>
+        </label>
         <button className="button button-dark team-booking-policy-save" type="submit" disabled={busy || saving}>
           {busy ? "Carregando…" : saving ? "Salvando…" : "Salvar regras"}<span aria-hidden="true">↗</span>
         </button>
       </form>
-      <p className="team-customer-note">Os prazos se aplicam aos novos horários e ao link privado do cliente. Use 0 para permitir cancelamento ou remarcação até o horário começar. A equipe ainda pode ajustar a agenda pelo painel.</p>
+      <p className="team-customer-note">Os prazos se aplicam aos novos horários e ao link privado do cliente. Use 0 para permitir cancelamento ou remarcação até o horário começar. A retenção fica desativada quando o campo está vazio; se ativada, a API apaga reservas encerradas e seus dados a cada hora. A equipe ainda pode ajustar a agenda pelo painel.</p>
     </section>
   );
 }
