@@ -80,6 +80,24 @@ function parseRequestedDate(value: string, maximumAdvanceDays: number) {
   if (/\bhoje\b/.test(normalized)) return today;
   if (/\bamanha\b/.test(normalized)) return addDays(today, 1);
 
+  const weekdayEntries = [
+    ["domingo", 0],
+    ["segunda", 1],
+    ["terca", 2],
+    ["quarta", 3],
+    ["quinta", 4],
+    ["sexta", 5],
+    ["sabado", 6],
+  ] as const;
+  const weekday = weekdayEntries.find(([name]) => normalized.includes(name));
+  if (weekday) {
+    const [year, month, day] = today.split("-").map(Number);
+    const currentWeekday = new Date(Date.UTC(year, month - 1, day, 15)).getUTCDay();
+    const daysUntil = (weekday[1] - currentWeekday + 7) % 7 || 7;
+    const candidate = addDays(today, daysUntil);
+    return candidate <= addDays(today, maximumAdvanceDays) ? candidate : null;
+  }
+
   const isoDate = value.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
   const brazilianDate = value.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
   let candidate = "";
@@ -304,7 +322,7 @@ export default function ConversationDemoPage() {
         void searchTimes(date);
       } else {
         addMessage("customer", value);
-        addMessage("assistant", `Use ‘hoje’, ‘amanhã’ ou uma data até ${maximumAdvanceDays} dias à frente.`);
+        addMessage("assistant", `Use ‘hoje’, ‘amanhã’, um dia da semana ou uma data até ${maximumAdvanceDays} dias à frente.`);
       }
       return;
     }
@@ -412,7 +430,7 @@ export default function ConversationDemoPage() {
                 <input
                   value={chatInput}
                   onChange={(event) => setChatInput(event.target.value)}
-                  placeholder={step === "service" ? "Digite o serviço…" : step === "barber" ? "Digite um nome ou ‘qualquer’…" : step === "date" ? "Digite ‘amanhã’ ou 15/01…" : "Digite um horário, como 10h30…"}
+                  placeholder={step === "service" ? "Digite o serviço…" : step === "barber" ? "Digite um nome ou ‘qualquer’…" : step === "date" ? "Digite ‘sexta’, ‘amanhã’ ou 15/01…" : "Digite um horário, como 10h30…"}
                   aria-label="Escreva sua resposta para a simulação"
                   maxLength={120}
                   autoComplete="off"
