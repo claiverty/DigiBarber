@@ -475,7 +475,7 @@ export default function DemoPage() {
 
   return (
     <main className="demo-page">
-      <header className="demo-header container"><Link href="/" className="demo-back">← Voltar</Link><Brand /><span className="demo-header-note">DEMONSTRAÇÃO</span></header>
+      <header className="demo-header container"><Link href="/" className="demo-back">← Voltar</Link><Brand /><Link href="/demo/conversa/" className="demo-header-note">SIMULAR CONVERSA ↗</Link></header>
       <div className="demo-disclaimer container"><span>{isConnectedDemo ? "Reservas de teste no Supabase de desenvolvimento · WhatsApp desligado" : "Demonstração sem gravação · nenhuma reserva será salva"}</span><span className={`catalog-status catalog-status-${catalogStatus}`} aria-live="polite">{statusLabel}</span></div>
       <section className="booking-layout container">
         <div className="booking-copy"><span className="eyebrow">{shopProfile.name.toUpperCase()}{shopLocation ? ` · ${shopLocation.toUpperCase()}` : ""}</span><h1>Um bom corte<br />começa com<br /><em>um bom horário.</em></h1><p>Escolha o serviço e encontre um horário que encaixe no seu dia. Na versão completa, você também pode marcar pelo WhatsApp.</p><div className="shop-details"><span>⌖ {shopProfile.publicAddress || shopLocation || "Endereço não informado"}</span>{shopProfile.publicPhone && <a href={`tel:${shopProfile.publicPhone}`}>☎ {formattedShopPhone}</a>}<span>◷ Horários por profissional</span></div>{shopProfile.bookingInstructions && <p className="shop-instructions">{shopProfile.bookingInstructions}</p>}</div>
