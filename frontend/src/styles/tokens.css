@@ -69,3 +69,39 @@
     --sombra-suave: 0 12px 40px rgba(0, 0, 0, 0.2);
   }
 }
+
+/* affectUI design tokens */
+:root {
+  --aui-font: var(--sans);
+  --aui-font-mono: var(--mono);
+  --aui-radius: 8px;
+  --aui-radius-sm: 5px;
+  --aui-radius-lg: 10px;
+  --aui-ink: var(--tinta);
+  --aui-muted: var(--tinta-2);
+  --aui-placeholder: var(--tinta-3);
+  --aui-surface: var(--superficie);
+  --aui-subtle: var(--rebaixo);
+  --aui-overlay: var(--superficie);
+  --aui-border: var(--linha);
+  --aui-border-strong: var(--linha-forte);
+  --aui-primary: var(--acao);
+  --aui-on-primary: var(--acao-texto);
+  --aui-focus: var(--foco);
+  --aui-danger: var(--erro);
+  --aui-danger-soft: var(--erro-suave);
+  --aui-warning: var(--alerta);
+  --aui-warning-soft: var(--alerta-suave);
+  --aui-success: var(--ok);
+  --aui-success-soft: var(--ok-suave);
+  --aui-info: var(--info);
+  --aui-info-soft: var(--info-suave);
+  --aui-blue: var(--tinta-2);
+  --aui-green: var(--ok);
+  --aui-amber: var(--alerta);
+  --aui-orange: var(--alerta);
+  --aui-red: var(--erro);
+  --aui-shadow-card: var(--sombra-suave);
+  --aui-shadow-popover: var(--sombra-float);
+  --aui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}

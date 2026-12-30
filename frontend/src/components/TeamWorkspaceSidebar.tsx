@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import Brand from "@/components/Brand";
+import { LogoutIcon, ProfileMenu } from "@/components/ui/profile-menu-clean";
 
 export type TeamPanelSection =
   | "agenda"
@@ -112,6 +113,7 @@ function NavigationIcon({ name }: { name: string }) {
 export default function TeamWorkspaceSidebar({
   activeSection,
   role,
+  name,
   email,
   collapsed,
   onToggleCollapsed,
@@ -120,6 +122,7 @@ export default function TeamWorkspaceSidebar({
 }: {
   activeSection: TeamPanelSection;
   role: TeamRole;
+  name: string;
   email: string;
   collapsed: boolean;
   onToggleCollapsed: () => void;
@@ -130,6 +133,7 @@ export default function TeamWorkspaceSidebar({
   const groups = getTeamNavigationGroups(role);
   const activeItem = groups.flatMap((group) => group.items).find((item) => item.id === activeSection);
   const roleLabel = role === "owner" ? "Proprietário" : role === "manager" ? "Gerência" : "Profissional";
+  const compact = collapsed && !mobileOpen;
 
   function navigate(section: TeamPanelSection) {
     onNavigate(section);
@@ -212,12 +216,22 @@ export default function TeamWorkspaceSidebar({
           ))}
         </nav>
 
-        <div className="team-sidebar-account">
-          <span className="team-sidebar-avatar" aria-hidden="true">{email.slice(0, 1).toUpperCase()}</span>
-          <span className="team-sidebar-account-copy"><strong>{email}</strong><small>{roleLabel}</small></span>
-          <button className="team-sidebar-signout" type="button" onClick={onSignOut} aria-label="Sair do painel" title="Sair do painel">
-            <span aria-hidden="true">↗</span>
-          </button>
+        <div className={`team-sidebar-account ${compact ? "is-compact" : ""}`}>
+          {compact ? (
+            <>
+              <span className="team-sidebar-avatar" role="img" aria-label={`${name}, ${roleLabel}`}>{name.slice(0, 1).toUpperCase()}</span>
+              <button className="team-sidebar-signout" type="button" onClick={onSignOut} aria-label="Sair do painel" title="Sair do painel">
+                <LogoutIcon />
+              </button>
+            </>
+          ) : (
+            <ProfileMenu
+              name={name}
+              email={email}
+              avatar={<span className="team-sidebar-profile-avatar" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>}
+              items={[{ id: "sign-out", label: "Sair do painel", icon: <LogoutIcon />, onSelect: onSignOut }]}
+            />
+          )}
         </div>
       </aside>
     </div>

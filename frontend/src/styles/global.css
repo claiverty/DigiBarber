@@ -1723,13 +1723,25 @@ button:disabled {
   flex: 0 0 auto;
 }
 .team-sidebar-account {
-  display: flex;
   min-width: 0;
-  align-items: center;
-  gap: 9px;
   min-height: 65px;
-  padding: 11px 13px;
+  padding: 11px 12px;
   border-top: 1px solid var(--linha);
+}
+.team-sidebar-account.is-compact {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 4px;
+}
+.team-sidebar-profile-avatar {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--tinta);
+  color: var(--fundo);
+  font: 600 12px var(--display);
 }
 .team-sidebar-avatar {
   display: grid;
@@ -1742,24 +1754,6 @@ button:disabled {
   color: var(--fundo);
   font: 600 12px var(--display);
 }
-.team-sidebar-account-copy {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 3px;
-}
-.team-sidebar-account-copy strong {
-  overflow: hidden;
-  color: var(--tinta);
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.team-sidebar-account-copy small {
-  color: var(--tinta-3);
-  font-size: 10px;
-}
 .team-sidebar-signout {
   display: grid;
   width: 30px;
@@ -1770,8 +1764,11 @@ button:disabled {
   border-radius: 7px;
   background: transparent;
   color: var(--tinta-3);
-  font-size: 17px;
   cursor: pointer;
+}
+.team-sidebar-signout svg {
+  width: 15px;
+  height: 15px;
 }
 .team-sidebar-signout:hover {
   background: var(--rebaixo);
@@ -1782,7 +1779,7 @@ button:disabled {
   padding: 0 8px;
 }
 .team-sidebar.is-collapsed .team-sidebar-brand > .brand > span:last-child,
-.team-sidebar.is-collapsed .team-sidebar-account-copy {
+.team-sidebar.is-collapsed .team-sidebar-account:not(.is-compact) {
   display: none;
 }
 .team-sidebar.is-collapsed .team-sidebar-group h2 {
@@ -1795,13 +1792,8 @@ button:disabled {
 .team-sidebar.is-collapsed .team-sidebar-item > span {
   display: none;
 }
-.team-sidebar.is-collapsed .team-sidebar-account {
-  flex-wrap: wrap;
-  justify-content: center;
-  padding: 10px 4px;
-}
 .team-sidebar.is-collapsed .team-sidebar-signout {
-  width: 100%;
+  width: 30px;
 }
 .team-workspace-main {
   min-width: 0;

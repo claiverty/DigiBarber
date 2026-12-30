@@ -752,6 +752,7 @@ export default function TeamPanel() {
           <TeamWorkspaceSidebar
             activeSection={activeSection}
             role={session.role}
+            name={user.displayName?.trim() || session.email.split("@")[0] || session.email}
             email={session.email}
             collapsed={sidebarCollapsed}
             onToggleCollapsed={toggleSidebar}
