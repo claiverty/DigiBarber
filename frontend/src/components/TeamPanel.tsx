@@ -13,6 +13,7 @@ import TeamBookingForm from "@/components/TeamBookingForm";
 import TeamBookingEditForm from "@/components/TeamBookingEditForm";
 import TeamBlockForm from "@/components/TeamBlockForm";
 import TeamCustomersPanel from "@/components/TeamCustomersPanel";
+import TeamBookingPolicyPanel from "@/components/TeamBookingPolicyPanel";
 import TeamServicesPanel from "@/components/TeamServicesPanel";
 import TeamStaffManagementPanel from "@/components/TeamStaffManagementPanel";
 
@@ -924,6 +925,9 @@ export default function TeamPanel() {
                 if (agendaView === "week") setWeekRefresh((current) => current + 1);
               }}
             />
+          )}
+          {user && (session.role === "owner" || session.role === "manager") && (
+            <TeamBookingPolicyPanel user={user} />
           )}
         </>
       )}

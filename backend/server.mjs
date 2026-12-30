@@ -749,6 +749,104 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (request.method === "GET" && requestUrl.pathname === "/api/team/booking-policy") {
+    if (isRateLimited(address, "team-booking-policy", 60)) {
+      sendJson(response, 429, { error: "Muitas consultas. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      if (member.role !== "owner" && member.role !== "manager") {
+        sendJson(response, 403, { error: "Somente proprietário e gerência podem editar as regras da agenda." });
+        return;
+      }
+      const result = await pool.query(
+        "select * from public.get_demo_booking_policy($1)",
+        [member.email],
+      );
+      const row = result.rows[0];
+      if (!row) {
+        sendJson(response, 503, { error: "As regras de agendamento ainda não estão configuradas no banco." });
+        return;
+      }
+      sendJson(response, 200, {
+        policy: {
+          minimumNoticeMinutes: row.minimum_notice_minutes,
+          maximumAdvanceDays: row.maximum_advance_days,
+          cancellationCutoffMinutes: row.cancellation_cutoff_minutes,
+          rescheduleCutoffMinutes: row.reschedule_cutoff_minutes,
+        },
+      });
+    } catch (error) {
+      sendTeamError(response, error, "Não foi possível carregar as regras da agenda.");
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/team/booking-policy") {
+    if (isRateLimited(address, "team-booking-policy-save", 20)) {
+      sendJson(response, 429, { error: "Muitas alterações em pouco tempo. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      if (member.role !== "owner" && member.role !== "manager") {
+        sendJson(response, 403, { error: "Somente proprietário e gerência podem editar as regras da agenda." });
+        return;
+      }
+
+      const body = await readJson(request);
+      const minimumNoticeMinutes = body?.minimumNoticeMinutes;
+      const maximumAdvanceDays = body?.maximumAdvanceDays;
+      const cancellationCutoffMinutes = body?.cancellationCutoffMinutes;
+      const rescheduleCutoffMinutes = body?.rescheduleCutoffMinutes;
+      if (
+        !Number.isInteger(minimumNoticeMinutes)
+        || minimumNoticeMinutes < 30
+        || minimumNoticeMinutes > 10080
+        || !Number.isInteger(maximumAdvanceDays)
+        || maximumAdvanceDays < 1
+        || maximumAdvanceDays > 60
+        || !Number.isInteger(cancellationCutoffMinutes)
+        || cancellationCutoffMinutes < 0
+        || cancellationCutoffMinutes > 10080
+        || !Number.isInteger(rescheduleCutoffMinutes)
+        || rescheduleCutoffMinutes < 0
+        || rescheduleCutoffMinutes > 10080
+      ) {
+        sendJson(response, 400, { error: "Confira os prazos: antecedência de 30 min a 7 dias, janela de 1 a 60 dias e cortes de até 7 dias." });
+        return;
+      }
+
+      const result = await pool.query(
+        "select * from public.save_demo_booking_policy($1, $2, $3::smallint, $4, $5)",
+        [member.email, minimumNoticeMinutes, maximumAdvanceDays, cancellationCutoffMinutes, rescheduleCutoffMinutes],
+      );
+      const row = result.rows[0];
+      if (!row) {
+        sendJson(response, 503, { error: "As regras não foram salvas." });
+        return;
+      }
+      sendJson(response, 200, {
+        policy: {
+          minimumNoticeMinutes: row.minimum_notice_minutes,
+          maximumAdvanceDays: row.maximum_advance_days,
+          cancellationCutoffMinutes: row.cancellation_cutoff_minutes,
+          rescheduleCutoffMinutes: row.reschedule_cutoff_minutes,
+        },
+      });
+    } catch (error) {
+      if (error.code === "22023") {
+        sendJson(response, 400, { error: "Confira os prazos informados." });
+        return;
+      }
+      sendTeamError(response, error, "Não foi possível salvar as regras da agenda.");
+    }
+    return;
+  }
+
   if (request.method === "POST" && requestUrl.pathname === "/api/team/services/save") {
     if (isRateLimited(address, "team-service-save", 20)) {
       sendJson(response, 429, { error: "Muitas alterações em pouco tempo. Tente novamente em instantes." });
@@ -990,6 +1088,10 @@ const server = createServer(async (request, response) => {
         sendJson(response, 409, { error: "Esse profissional não atende mais esse serviço. Escolha outro." });
         return;
       }
+      if (error.code === "P0001" && ["booking_notice_too_short", "booking_horizon_exceeded"].includes(error.message)) {
+        sendJson(response, 409, { error: "Esse horário não atende às regras atuais da agenda. Escolha outro." });
+        return;
+      }
       sendJson(response, 503, { error: "Não foi possível salvar a reserva." });
     }
     return;
@@ -1085,6 +1187,10 @@ const server = createServer(async (request, response) => {
       }
       if (error.code === "P0001" && error.message === "service_unavailable_for_barber") {
         sendJson(response, 409, { error: "Esse profissional não atende mais esse serviço. Escolha outro." });
+        return;
+      }
+      if (error.code === "P0001" && ["booking_notice_too_short", "booking_horizon_exceeded"].includes(error.message)) {
+        sendJson(response, 409, { error: "Esse horário não atende às regras atuais da agenda. Escolha outro." });
         return;
       }
       sendJson(response, 503, { error: "Não foi possível confirmar o horário." });
@@ -1350,6 +1456,10 @@ const server = createServer(async (request, response) => {
         sendJson(response, 409, { error: "Esse profissional não atende mais esse serviço. Escolha outro." });
         return;
       }
+      if (error.code === "P0001" && ["booking_notice_too_short", "booking_horizon_exceeded"].includes(error.message)) {
+        sendJson(response, 409, { error: "Esse horário não atende às regras atuais da agenda. Escolha outro." });
+        return;
+      }
       sendJson(response, 503, { error: "Não foi possível confirmar o horário." });
     }
     return;
@@ -1409,7 +1519,7 @@ const server = createServer(async (request, response) => {
       const result = await pool.query(
         `select booking_id, service_id, service_name, barber_id, barber_name,
                 starts_at, ends_at, status
-         from public.cancel_demo_booking($1::bytea)`,
+         from public.cancel_demo_booking_with_policy($1::bytea)`,
         [hashManagementToken(managementToken)],
       );
       const booking = result.rows[0];
@@ -1426,6 +1536,10 @@ const server = createServer(async (request, response) => {
       }
       if (error.code === "P0001" && error.message === "booking_unavailable") {
         sendJson(response, 409, { error: "Esta reserva não pode mais ser cancelada." });
+        return;
+      }
+      if (error.code === "P0001" && error.message === "cancellation_deadline_passed") {
+        sendJson(response, 409, { error: "O prazo para cancelar esta reserva já terminou. Fale com a barbearia." });
         return;
       }
       sendJson(response, 503, { error: "Não foi possível cancelar a reserva." });
@@ -1456,7 +1570,7 @@ const server = createServer(async (request, response) => {
       const result = await pool.query(
         `select booking_id, service_id, service_name, barber_id, barber_name,
                 starts_at, ends_at, status
-         from public.reschedule_demo_booking($1::bytea, $2::date, $3::time)`,
+         from public.reschedule_demo_booking_with_policy($1::bytea, $2::date, $3::time)`,
         [hashManagementToken(managementToken), bookingDate, startTime],
       );
       const booking = result.rows[0];
@@ -1485,6 +1599,14 @@ const server = createServer(async (request, response) => {
       }
       if (error.code === "P0001" && error.message === "service_unavailable_for_barber") {
         sendJson(response, 409, { error: "Esse profissional não atende mais esse serviço. Escolha outro." });
+        return;
+      }
+      if (error.code === "P0001" && error.message === "reschedule_deadline_passed") {
+        sendJson(response, 409, { error: "O prazo para remarcar esta reserva já terminou. Fale com a barbearia." });
+        return;
+      }
+      if (error.code === "P0001" && ["booking_notice_too_short", "booking_horizon_exceeded"].includes(error.message)) {
+        sendJson(response, 409, { error: "Esse horário não atende às regras atuais da agenda. Escolha outro." });
         return;
       }
       sendJson(response, 503, { error: "Não foi possível remarcar a reserva." });
