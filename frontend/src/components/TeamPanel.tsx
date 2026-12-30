@@ -928,7 +928,7 @@ export default function TeamPanel() {
               )}
             </section>
           </div>
-          {user && <TeamCustomersPanel user={user} />}
+          {user && <TeamCustomersPanel user={user} canExport={session.role === "owner" || session.role === "manager"} />}
           {user && (session.role === "owner" || session.role === "manager") && (
             <TeamShopProfilePanel user={user} />
           )}

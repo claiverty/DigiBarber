@@ -1825,6 +1825,25 @@ button:disabled {
   font: 9px var(--mono);
   text-decoration: none;
 }
+.team-customer-export-button {
+  display: block;
+  min-height: 30px;
+  margin-top: 11px;
+  padding: 0 9px;
+  border: 1px solid var(--linha-forte);
+  border-radius: 5px;
+  color: var(--tinta);
+  background: var(--papel);
+  font: 9px var(--sans);
+  cursor: pointer;
+}
+.team-customer-export-button:hover:not(:disabled) {
+  border-color: var(--tinta-2);
+}
+.team-customer-export-button:disabled {
+  opacity: .55;
+  cursor: wait;
+}
 .team-customer-summary {
   display: flex;
   flex-wrap: wrap;

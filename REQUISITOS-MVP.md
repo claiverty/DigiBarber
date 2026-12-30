@@ -22,6 +22,7 @@ O sistema nasce como SaaS multiempresa: cada barbearia tem seus próprios dados,
 - Cadastrar barbeiros e associar cada um aos serviços que realiza.
 - Permitir que proprietário e gerência criem, editem e desativem profissionais sem apagar reservas existentes.
 - Permitir acesso do profissional ao painel por uma conta Google verificada associada ao e-mail cadastrado.
+- Permitir que proprietário e gerência baixem um resumo dos dados de um cliente, respeitando a limitação do histórico exibido no painel.
 - Exibir no agendamento o que está incluído em cada serviço, com descrição editável pela gerência.
 - Configurar expediente, intervalos, folgas, feriados, antecedência mínima e limites de cancelamento/remarcação.
 - Permitir que proprietário e gerência definam antecedência mínima, quantos dias no futuro a agenda aceita reservas e até quando clientes podem cancelar ou remarcar.

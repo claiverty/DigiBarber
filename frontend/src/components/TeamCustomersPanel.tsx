@@ -47,7 +47,7 @@ async function requestTeam<T>(user: User, path: string, signal?: AbortSignal): P
   return payload;
 }
 
-export default function TeamCustomersPanel({ user }: { user: User }) {
+export default function TeamCustomersPanel({ user, canExport = false }: { user: User; canExport?: boolean }) {
   const [search, setSearch] = useState("");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [selectedPhone, setSelectedPhone] = useState("");
@@ -134,6 +134,42 @@ export default function TeamCustomersPanel({ user }: { user: User }) {
 
   const selectedCustomer = customers.find((customer) => customer.phone === selectedPhone) ?? null;
 
+  function downloadCustomerSummary() {
+    if (!canExport || !selectedCustomer || historyBusy || historyError) return;
+    const summary = {
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      customer: {
+        name: selectedCustomer.name,
+        phone: selectedCustomer.phone,
+        appointmentCount: selectedCustomer.appointmentCount,
+        lastBookingAt: selectedCustomer.lastBookingAt,
+        nextBookingAt: selectedCustomer.nextBookingAt,
+      },
+      history: {
+        includedCount: appointments.length,
+        reportedCount: selectedCustomer.appointmentCount,
+        isComplete: appointments.length >= selectedCustomer.appointmentCount,
+        maximumIncluded: 100,
+      },
+      appointments: appointments.map((appointment) => ({
+        bookingId: appointment.id,
+        service: appointment.serviceName,
+        barber: appointment.barberName,
+        startsAt: appointment.startsAt,
+        endsAt: appointment.endsAt,
+        status: appointment.status,
+      })),
+    };
+    const blob = new Blob([JSON.stringify(summary, null, 2)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `digibarber-resumo-cliente-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   return (
     <section className="team-card team-customers-card" aria-labelledby="team-customers-title">
       <div className="team-section-heading">
@@ -185,6 +221,16 @@ export default function TeamCustomersPanel({ user }: { user: User }) {
                   <span className="eyebrow">CLIENTE</span>
                   <h3>{selectedCustomer.name}</h3>
                   <a href={`tel:${selectedCustomer.phone}`}>{selectedCustomer.phone}</a>
+                  {canExport && (
+                    <button
+                      className="team-customer-export-button"
+                      type="button"
+                      onClick={downloadCustomerSummary}
+                      disabled={historyBusy || Boolean(historyError)}
+                    >
+                      {historyBusy ? "Preparando dados…" : "Baixar resumo JSON"}
+                    </button>
+                  )}
                 </div>
                 <div className="team-customer-summary">
                   {selectedCustomer.lastBookingAt && <span><small>Último agendamento</small>{formatBookingDate(selectedCustomer.lastBookingAt)}</span>}
@@ -196,6 +242,9 @@ export default function TeamCustomersPanel({ user }: { user: User }) {
               {historyBusy && <p className="team-empty">Carregando histórico…</p>}
               {!historyBusy && appointments.length === 0 && !historyError && (
                 <p className="team-empty">Este cliente ainda não tem horários registrados.</p>
+              )}
+              {!historyBusy && !historyError && appointments.length < selectedCustomer.appointmentCount && (
+                <p className="team-customer-note">O resumo inclui os 100 horários mais recentes e informa quando o histórico está incompleto.</p>
               )}
               {!historyBusy && appointments.length > 0 && (
                 <div className="team-customer-appointments">
