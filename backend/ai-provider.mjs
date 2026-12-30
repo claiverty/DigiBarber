@@ -74,10 +74,35 @@ function isPublicIpv4(address) {
 function isPublicIp(address) {
   if (isIP(address) === 4) return isPublicIpv4(address);
   if (isIP(address) !== 6) return false;
-  const normalized = address.toLowerCase().split("%")[0];
-  if (normalized === "::" || normalized === "::1" || normalized.startsWith("fc") || normalized.startsWith("fd") || normalized.startsWith("fe8") || normalized.startsWith("fe9") || normalized.startsWith("fea") || normalized.startsWith("feb") || normalized.startsWith("ff") || normalized.startsWith("2001:db8:")) return false;
-  const mappedIpv4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(normalized);
-  return !mappedIpv4 || isPublicIpv4(mappedIpv4[1]);
+  let normalized = address.toLowerCase().split("%")[0];
+  const dottedTail = /^(.*:)(\d+\.\d+\.\d+\.\d+)$/.exec(normalized);
+  if (dottedTail) {
+    const octets = dottedTail[2].split(".").map(Number);
+    if (octets.length !== 4 || octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) return false;
+    const high = ((octets[0] << 8) | octets[1]).toString(16);
+    const low = ((octets[2] << 8) | octets[3]).toString(16);
+    normalized = `${dottedTail[1]}${high}:${low}`;
+  }
+
+  const halves = normalized.split("::");
+  if (halves.length > 2) return false;
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = 8 - left.length - right.length;
+  if (missing < 0 || (halves.length === 1 && missing !== 0)) return false;
+  const groups = [...left, ...Array(missing).fill("0"), ...right].map((part) => Number.parseInt(part, 16));
+  if (groups.length !== 8 || groups.some((group) => !Number.isInteger(group) || group < 0 || group > 0xffff)) return false;
+  if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) {
+    const ipv4 = [groups[6] >> 8, groups[6] & 255, groups[7] >> 8, groups[7] & 255].join(".");
+    return isPublicIpv4(ipv4);
+  }
+
+  const first = groups[0];
+  const second = groups[1];
+  if (first < 0x2000 || first > 0x3fff) return false;
+  if (first === 0x2001 && [0x0002, 0x0010, 0x0020, 0x0db8].includes(second)) return false;
+  if (first === 0x2002) return false;
+  return true;
 }
 
 async function resolvePublicAddress(url) {
@@ -185,8 +210,8 @@ function extractModels(payload) {
 }
 
 export async function testProviderConnection({ provider, model, baseUrl, apiKey }) {
+  if (!Object.hasOwn(aiProviders, provider)) throw new Error("Escolha um provedor válido.");
   const definition = aiProviders[provider];
-  if (!definition) throw new Error("Escolha um provedor válido.");
   if (typeof apiKey !== "string" || apiKey.trim().length < 8 || apiKey.length > 2_000) {
     throw new Error("Informe uma chave de API válida para testar a conexão.");
   }
@@ -245,4 +270,158 @@ export async function testProviderConnection({ provider, model, baseUrl, apiKey 
         ? "Conexão e modelo confirmados."
         : "Chave aceita. O provedor não publica a lista de modelos neste endpoint.",
   };
+}
+
+function requestProviderResponse(url, address, headers, payload) {
+  return new Promise((resolve, reject) => {
+    const body = JSON.stringify(payload);
+    const request = httpsRequest(url, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "Content-Length": Buffer.byteLength(body),
+        ...headers,
+      },
+      maxHeaderSize: 8_192,
+      lookup: (_hostname, options, callback) => {
+        if (options?.all) callback(null, [address]);
+        else callback(null, address.address, address.family);
+      },
+      ...(isIP(url.hostname.replace(/^\[|\]$/g, "")) ? {} : { servername: url.hostname }),
+    }, (response) => {
+      const declaredLength = Number(response.headers["content-length"] ?? 0);
+      if (declaredLength > 1_000_000) {
+        response.destroy();
+        reject(new Error("A resposta do provedor excedeu o limite permitido."));
+        return;
+      }
+      let totalBytes = 0;
+      const chunks = [];
+      response.on("data", (chunk) => {
+        totalBytes += chunk.length;
+        if (totalBytes > 1_000_000) {
+          response.destroy();
+          reject(new Error("A resposta do provedor excedeu o limite permitido."));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      response.on("aborted", () => reject(new Error("A resposta do provedor foi interrompida.")));
+      response.on("error", () => reject(new Error("A resposta do provedor não pôde ser lida.")));
+      response.on("end", () => resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }));
+    });
+    request.setTimeout(18_000, () => {
+      const error = new Error("provider_timeout");
+      error.code = "ETIMEDOUT";
+      request.destroy(error);
+    });
+    request.on("error", (error) => reject(error));
+    request.end(body);
+  });
+}
+
+function extractAssistantReply(provider, payload) {
+  if (provider === "anthropic") {
+    return Array.isArray(payload?.content)
+      ? payload.content.map((part) => typeof part?.text === "string" ? part.text : "").join("\n").trim()
+      : "";
+  }
+  if (provider === "google") {
+    const parts = payload?.candidates?.[0]?.content?.parts;
+    return Array.isArray(parts)
+      ? parts.map((part) => typeof part?.text === "string" ? part.text : "").join("\n").trim()
+      : "";
+  }
+  const content = payload?.choices?.[0]?.message?.content;
+  if (typeof content === "string") return content.trim();
+  return Array.isArray(content)
+    ? content.map((part) => typeof part?.text === "string" ? part.text : "").join("\n").trim()
+    : "";
+}
+
+export async function createProviderReply({ provider, model, baseUrl, apiKey, systemPrompt, messages }) {
+  if (!Object.hasOwn(aiProviders, provider)) throw new Error("Escolha um provedor de IA válido.");
+  if (typeof apiKey !== "string" || apiKey.trim().length < 8 || apiKey.length > 2_000) {
+    throw new Error("A chave do provedor não está configurada corretamente.");
+  }
+  if (typeof model !== "string" || !model.trim() || model.length > 200) {
+    throw new Error("O modelo de IA não está configurado corretamente.");
+  }
+  if (typeof systemPrompt !== "string" || systemPrompt.length > 8_000 || !Array.isArray(messages) || messages.length < 1 || messages.length > 12) {
+    throw new Error("A conversa excedeu o formato permitido.");
+  }
+  const normalizedMessages = messages.map((message) => {
+    if (!message || !["user", "assistant"].includes(message.role) || typeof message.content !== "string" || !message.content.trim() || message.content.length > 600) {
+      throw new Error("Uma mensagem da conversa está inválida.");
+    }
+    return { role: message.role, content: message.content.trim() };
+  });
+
+  let endpoint;
+  let payload;
+  let headers = {};
+  if (provider === "anthropic") {
+    endpoint = new URL("https://api.anthropic.com/v1/messages");
+    headers = { "x-api-key": apiKey, "anthropic-version": "2023-06-01" };
+    payload = { model: model.trim(), max_tokens: 400, system: systemPrompt, messages: normalizedMessages };
+  } else if (provider === "google") {
+    const googleModel = model.trim().replace(/^models\//, "");
+    if (!/^[A-Za-z0-9._:-]{1,200}$/.test(googleModel)) throw new Error("O identificador do modelo Google contém caracteres inválidos.");
+    endpoint = new URL(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(googleModel)}:generateContent`);
+    headers = { "x-goog-api-key": apiKey };
+    payload = {
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      contents: normalizedMessages.map((message) => ({ role: message.role === "assistant" ? "model" : "user", parts: [{ text: message.content }] })),
+      generationConfig: { maxOutputTokens: 400, temperature: 0.35 },
+    };
+  } else {
+    const fixedEndpoints = {
+      openai: "https://api.openai.com/v1/chat/completions",
+      openrouter: "https://openrouter.ai/api/v1/chat/completions",
+      deepseek: "https://api.deepseek.com/chat/completions",
+      xai: "https://api.x.ai/v1/chat/completions",
+      mistral: "https://api.mistral.ai/v1/chat/completions",
+      groq: "https://api.groq.com/openai/v1/chat/completions",
+    };
+    if (provider === "compatible") {
+      const base = await validatePublicHttpsUrl(baseUrl);
+      base.pathname = `${base.pathname.replace(/\/+$/, "")}/chat/completions`;
+      base.search = "";
+      base.hash = "";
+      endpoint = base;
+    } else {
+      endpoint = new URL(fixedEndpoints[provider]);
+    }
+    headers = { Authorization: `Bearer ${apiKey}` };
+    payload = {
+      model: model.trim(),
+      messages: [{ role: "system", content: systemPrompt }, ...normalizedMessages],
+      max_tokens: 400,
+      temperature: 0.35,
+    };
+  }
+
+  const resolved = await resolvePublicHttpsUrl(endpoint.toString());
+  let response;
+  try {
+    response = await requestProviderResponse(resolved.url, resolved.address, headers, payload);
+  } catch (error) {
+    if (error?.code === "ETIMEDOUT") throw new Error("O provedor de IA demorou para responder.");
+    if (error?.message === "A resposta do provedor excedeu o limite permitido.") throw error;
+    throw new Error("Não foi possível conectar ao provedor de IA.");
+  }
+  if (response.status === 401 || response.status === 403) throw new Error("O provedor recusou a chave configurada.");
+  if (response.status === 429) throw new Error("O provedor limitou as solicitações por enquanto.");
+  if (response.status < 200 || response.status >= 300) throw new Error(`O provedor respondeu com erro HTTP ${response.status}.`);
+
+  let responsePayload;
+  try {
+    responsePayload = JSON.parse(response.body);
+  } catch {
+    throw new Error("O provedor não retornou uma resposta válida.");
+  }
+  const reply = extractAssistantReply(provider, responsePayload);
+  if (!reply) throw new Error("O provedor retornou uma resposta vazia.");
+  return reply.slice(0, 2_000);
 }

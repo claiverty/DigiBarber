@@ -9,9 +9,10 @@ type Barber = { id: string; name: string; serviceIds: string[] };
 type ChatMessage = { id: number; role: "assistant" | "customer"; text: string };
 type Step = "service" | "barber" | "date" | "time" | "summary";
 type CatalogMode = "loading" | "connected" | "example";
+type AiStatus = { configured: boolean; provider: string | null };
 
 type CatalogResponse = {
-  shop?: { name?: string | null };
+  shop?: { name?: string | null; bookingInstructions?: string | null };
   bookingWindow?: { maximumAdvanceDays?: number };
   services?: Array<{ id: string; name: string; duration_minutes: number; price_cents: number }>;
   barbers?: Array<{ id: string; name: string; serviceIds?: string[] }>;
@@ -132,9 +133,11 @@ function parseRequestedTime(value: string, availableTimes: string[]) {
 
 export default function ConversationDemoPage() {
   const [shopName, setShopName] = useState("Barbearia Exemplo");
+  const [bookingInstructions, setBookingInstructions] = useState("");
   const [services, setServices] = useState(sampleServices);
   const [barbers, setBarbers] = useState(sampleBarbers);
   const [catalogMode, setCatalogMode] = useState<CatalogMode>("loading");
+  const [aiStatus, setAiStatus] = useState<AiStatus>({ configured: false, provider: null });
   const [maximumAdvanceDays, setMaximumAdvanceDays] = useState(60);
   const [step, setStep] = useState<Step>("service");
   const [messages, setMessages] = useState<ChatMessage[]>([
@@ -189,6 +192,7 @@ export default function ConversationDemoPage() {
           serviceIds: barber.serviceIds ?? [],
         })));
         setShopName(payload.shop?.name || "Barbearia Exemplo");
+        setBookingInstructions(payload.shop?.bookingInstructions || "");
         const horizon = payload.bookingWindow?.maximumAdvanceDays;
         if (typeof horizon === "number" && Number.isInteger(horizon) && horizon >= 1 && horizon <= 365) {
           setMaximumAdvanceDays(horizon);
@@ -203,12 +207,38 @@ export default function ConversationDemoPage() {
     return () => { current = false; };
   }, []);
 
+  useEffect(() => {
+    let current = true;
+    if (!apiUrl) return () => { current = false; };
+    void fetch(`${apiUrl}/api/demo/ai/status`, {
+      cache: "no-store",
+      credentials: "omit",
+      mode: "cors",
+      redirect: "error",
+    })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const payload = await response.json() as Partial<AiStatus>;
+        if (current) {
+          setAiStatus({
+            configured: payload.configured === true,
+            provider: typeof payload.provider === "string" ? payload.provider : null,
+          });
+        }
+      })
+      .catch(() => {
+        if (current) setAiStatus({ configured: false, provider: null });
+      });
+    return () => { current = false; };
+  }, []);
+
   const selectedService = services.find((service) => service.id === serviceId);
   const availableBarbers = selectedService
     ? barbers.filter((barber) => barber.serviceIds.includes(selectedService.id))
     : [];
   const selectedBarber = availableBarbers.find((barber) => barber.id === barberId);
   const maximumDate = addDays(getLocalDate(), maximumAdvanceDays);
+  const canUseAi = aiStatus.configured && catalogMode === "connected";
 
   function addMessage(role: ChatMessage["role"], text: string) {
     setMessages((current) => [...current, { id: current.length, role, text }]);
@@ -283,7 +313,52 @@ export default function ConversationDemoPage() {
     addMessage("assistant", `Perfeito. ${selectedService?.name} com ${selectedBarber?.name}, ${formatDate(selectedDate)} às ${value}. Esta é uma prévia do atendimento.`);
   }
 
-  function submitChatMessage(event: FormEvent<HTMLFormElement>) {
+  async function replyToUnrecognizedInput(value: string, fallback: string) {
+    addMessage("customer", value);
+    if (!canUseAi || !apiUrl) {
+      addMessage("assistant", fallback);
+      return;
+    }
+
+    setBusy(true);
+    const context = JSON.stringify({
+      step,
+      shopName,
+      bookingInstructions,
+      services: services.map((service) => ({ name: service.name, durationMinutes: service.durationMinutes, price: formatPrice(service.priceCents) })),
+      matchingProfessionals: availableBarbers.map((barber) => barber.name),
+      selectedService: selectedService?.name ?? null,
+      selectedProfessional: selectedBarber?.name ?? null,
+      requestedDate: selectedDate,
+      availableTimes: times,
+    });
+    const history = [
+      ...messages.slice(-6).map((message) => ({ role: message.role === "customer" ? "user" as const : "assistant" as const, content: message.text.slice(0, 600) })),
+      { role: "user" as const, content: value },
+    ];
+    try {
+      const response = await fetch(`${apiUrl}/api/demo/ai/respond`, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ context, messages: history }),
+        cache: "no-store",
+        credentials: "omit",
+        mode: "cors",
+        redirect: "error",
+      });
+      const payload = await response.json().catch(() => null) as { configured?: boolean; reply?: string } | null;
+      if (!response.ok || payload?.configured !== true || typeof payload.reply !== "string" || !payload.reply.trim()) {
+        throw new Error("ai_unavailable");
+      }
+      addMessage("assistant", payload.reply.trim());
+    } catch {
+      addMessage("assistant", `Não consegui acessar a IA agora. ${fallback}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitChatMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const value = chatInput.trim();
     if (!value || busy) return;
@@ -296,8 +371,7 @@ export default function ConversationDemoPage() {
       if (service) {
         chooseService(service);
       } else {
-        addMessage("customer", value);
-        addMessage("assistant", "Não encontrei esse serviço. Escolha uma opção ou escreva o nome como aparece no catálogo.");
+        await replyToUnrecognizedInput(value, "Não encontrei esse serviço. Escolha uma opção ou escreva o nome como aparece no catálogo.");
       }
       return;
     }
@@ -310,8 +384,7 @@ export default function ConversationDemoPage() {
       if (selection) {
         chooseBarber(selection);
       } else {
-        addMessage("customer", value);
-        addMessage("assistant", "Não identifiquei o profissional. Escolha um nome da lista ou diga ‘qualquer’.");
+        await replyToUnrecognizedInput(value, "Não identifiquei o profissional. Escolha um nome da lista ou diga ‘qualquer’.");
       }
       return;
     }
@@ -321,8 +394,7 @@ export default function ConversationDemoPage() {
       if (date) {
         void searchTimes(date);
       } else {
-        addMessage("customer", value);
-        addMessage("assistant", `Use ‘hoje’, ‘amanhã’, um dia da semana ou uma data até ${maximumAdvanceDays} dias à frente.`);
+        await replyToUnrecognizedInput(value, `Use ‘hoje’, ‘amanhã’, um dia da semana ou uma data até ${maximumAdvanceDays} dias à frente.`);
       }
       return;
     }
@@ -332,8 +404,7 @@ export default function ConversationDemoPage() {
       if (time) {
         chooseTime(time);
       } else {
-        addMessage("customer", value);
-        addMessage("assistant", "Esse horário não está na lista disponível. Escolha um dos horários mostrados.");
+        await replyToUnrecognizedInput(value, "Esse horário não está na lista disponível. Escolha um dos horários mostrados.");
       }
     }
   }
@@ -364,15 +435,17 @@ export default function ConversationDemoPage() {
           <p>Escreva ou escolha serviço, profissional, data e horário como numa conversa. A agenda pode ser consultada, mas esta simulação não cria reserva nem envia mensagem.</p>
           <div className="conversation-safety-note">
             <span aria-hidden="true">✳</span>
-            <p>As frases são reconhecidas por regras locais. Ainda não usa modelo de IA nem grava dados de cliente.</p>
+            <p>{canUseAi
+              ? `Dúvidas não reconhecidas são enviadas à IA ${aiStatus.provider}. A simulação não grava reservas nem envia WhatsApp.`
+              : "As frases são reconhecidas por regras locais. Nenhum modelo de IA externo está conectado e a simulação não grava reservas."}</p>
           </div>
           <Link className="conversation-back-link" href="/demo/">Abrir o agendamento normal ↗</Link>
         </div>
         <section className="conversation-card" aria-label="Simulador da conversa de agendamento">
           <header className="conversation-card-head">
             <span className="conversation-avatar" aria-hidden="true">✳</span>
-            <span><strong>{shopName}</strong><small>{catalogMode === "connected" ? "Catálogo de desenvolvimento" : catalogMode === "loading" ? "Carregando catálogo…" : "Dados de exemplo"}</small></span>
-            <span className="conversation-mode-pill">SEM ENVIO</span>
+            <span><strong>{shopName}</strong><small>{catalogMode === "connected" ? canUseAi ? `Catálogo conectado · IA ${aiStatus.provider}` : "Catálogo de desenvolvimento" : catalogMode === "loading" ? "Carregando catálogo…" : "Dados de exemplo"}</small></span>
+            <span className="conversation-mode-pill">SEM WHATSAPP</span>
           </header>
           <div className="conversation-messages" ref={messagesRef} aria-live="polite" aria-relevant="additions text">
             {messages.map((message) => (
@@ -426,7 +499,7 @@ export default function ConversationDemoPage() {
               </div>
             )}
             {step !== "summary" && (
-              <form className="conversation-text-entry" onSubmit={submitChatMessage}>
+              <form className="conversation-text-entry" onSubmit={(event) => void submitChatMessage(event)}>
                 <input
                   value={chatInput}
                   onChange={(event) => setChatInput(event.target.value)}

@@ -243,7 +243,7 @@ export default function TeamAiProviderPanel({ user }: { user: User }) {
       </form>
 
       <p className="team-hint team-ai-provider-hint">
-        O teste consulta a lista de modelos; não envia uma conversa nem gera uma resposta. O simulador de atendimento ainda não usa IA.
+        O teste consulta apenas a lista de modelos. Com uma chave salva, o simulador usa este provedor para responder dúvidas que as regras locais não reconhecem; ele não grava reservas nem envia WhatsApp.
       </p>
     </section>
   );
