@@ -582,6 +582,15 @@ export default function DemoPage() {
               <label>Seu nome<input value={name} onChange={(event) => { setName(event.target.value); setIdempotencyKey(null); setManagementToken(null); }} placeholder="Como podemos te chamar?" maxLength={80} autoComplete="name" required /></label>
               <label>WhatsApp<input value={phone} onChange={(event) => { setPhone(event.target.value); setIdempotencyKey(null); setManagementToken(null); }} placeholder="(61) 99999-9999" inputMode="tel" autoComplete="tel" maxLength={24} required /></label>
               <label className="consent"><input type="checkbox" checked={whatsappConsent} onChange={(event) => { setWhatsappConsent(event.target.checked); setIdempotencyKey(null); setManagementToken(null); }} required /><span>{isConnectedDemo ? "Aceito salvar meu contato no banco de desenvolvimento e receber um link privado para gerenciar a reserva e futuros lembretes pelo WhatsApp." : "Quero receber a confirmação e o lembrete do horário pelo WhatsApp."}</span></label>
+              <details className="booking-data-notice">
+                <summary>Como seus dados são usados</summary>
+                {isConnectedDemo ? <>
+                  <p>Seu nome, telefone e dados do horário ficam no Supabase de desenvolvimento para manter a agenda e permitir que a equipe gerencie a reserva.</p>
+                  <p>Nenhuma mensagem é enviada pelo WhatsApp neste ambiente. O link privado permite consultar, remarcar ou cancelar a reserva; guarde-o só para você.</p>
+                  <p>A equipe autorizada pode consultar os dados no painel, configurar uma limpeza automática ou apagar o histórico do cliente.</p>
+                  {shopProfile.publicPhone && <p>Dúvidas ou pedido de remoção: <a href={`tel:${shopProfile.publicPhone}`}>fale com a barbearia</a>.</p>}
+                </> : <p>Esta prévia usa dados de exemplo. O envio não grava suas informações nem envia mensagens.</p>}
+              </details>
             </fieldset>
             {submissionError && <p className="booking-inline-message" role="alert">{submissionError}</p>}
             <button className="button button-dark booking-submit" disabled={!canConfirm} type="submit">{isSubmitting ? "Confirmando…" : "Confirmar horário"} <span aria-hidden="true">↗</span></button>
