@@ -1361,6 +1361,7 @@ const server = createServer(async (request, response) => {
       const startTime = body?.time;
       const customerName = typeof body?.name === "string" ? body.name.trim() : "";
       const customerPhone = typeof body?.phone === "string" ? body.phone.replace(/\D/g, "") : "";
+      const whatsappConsent = body?.whatsappConsent;
 
       if (
         !uuidPattern.test(serviceId ?? "")
@@ -1372,11 +1373,11 @@ const server = createServer(async (request, response) => {
         || /[\u0000-\u001f\u007f]/.test(customerName)
         || customerPhone.length < 10
         || customerPhone.length > 13
-        || body?.whatsappConsent !== true
+        || typeof whatsappConsent !== "boolean"
         || !uuidPattern.test(body?.idempotencyKey ?? "")
         || !managementTokenPattern.test(body?.managementToken ?? "")
       ) {
-        sendJson(response, 400, { error: "Confira os dados, o horário e o consentimento do cliente." });
+        sendJson(response, 400, { error: "Confira os dados e o horário informado." });
         return;
       }
 
@@ -1387,7 +1388,7 @@ const server = createServer(async (request, response) => {
 
       const result = await pool.query(
         `select booking_id, service_id, service_name, barber_id, barber_name, starts_at, ends_at
-         from public.create_demo_team_booking(
+         from public.create_demo_team_booking_with_consent(
            $1::text, $2::uuid, $3::uuid, $4::date, $5::time, $6::text, $7::text,
            $8::boolean, $9::uuid, $10::bytea
          )`,
@@ -1399,7 +1400,7 @@ const server = createServer(async (request, response) => {
           startTime,
           customerName,
           customerPhone,
-          true,
+          whatsappConsent,
           body.idempotencyKey,
           hashManagementToken(body.managementToken),
         ],
@@ -1654,6 +1655,7 @@ const server = createServer(async (request, response) => {
       const startTime = body?.time;
       const customerName = typeof body?.name === "string" ? body.name.trim() : "";
       const customerPhone = typeof body?.phone === "string" ? body.phone.replace(/\D/g, "") : "";
+      const whatsappConsent = body?.whatsappConsent;
       const idempotencyKey = body?.idempotencyKey;
       const managementToken = body?.managementToken;
 
@@ -1667,11 +1669,11 @@ const server = createServer(async (request, response) => {
         || /[\u0000-\u001f\u007f]/.test(customerName)
         || customerPhone.length < 10
         || customerPhone.length > 13
-        || body?.whatsappConsent !== true
+        || typeof whatsappConsent !== "boolean"
         || !uuidPattern.test(idempotencyKey ?? "")
         || !managementTokenPattern.test(managementToken ?? "")
       ) {
-        sendJson(response, 400, { error: "Confira os dados e o consentimento para continuar." });
+        sendJson(response, 400, { error: "Confira os dados enviados para continuar." });
         return;
       }
 
@@ -1688,7 +1690,7 @@ const server = createServer(async (request, response) => {
           startTime,
           customerName,
           customerPhone,
-          true,
+          whatsappConsent,
           idempotencyKey,
           hashManagementToken(managementToken),
         ],
@@ -1709,6 +1711,7 @@ const server = createServer(async (request, response) => {
           startsAt: booking.starts_at,
           endsAt: booking.ends_at,
           status: booking.status,
+          whatsappConsent,
           managementToken,
         },
       });

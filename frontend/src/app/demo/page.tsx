@@ -64,6 +64,7 @@ type BookingResponse = {
     startsAt: string;
     endsAt: string;
     status: "pending" | "confirmed" | "cancelled";
+    whatsappConsent: boolean;
     managementToken: string;
   };
 };
@@ -379,7 +380,6 @@ export default function DemoPage() {
     && selectedDay
     && selectedService
     && selectedBarber
-    && whatsappConsent
     && catalogStatus !== "loading"
     && selectedTimeIsAvailable
     && !isSubmitting,
@@ -400,7 +400,7 @@ export default function DemoPage() {
 
   async function confirmDemo(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!time || !selectedDay || !selectedService || !selectedBarber || !name.trim() || !phone.trim() || !whatsappConsent) return;
+    if (!time || !selectedDay || !selectedService || !selectedBarber || !name.trim() || !phone.trim()) return;
 
     setSubmissionError("");
     if (!isConnectedDemo || !catalogApiUrl) {
@@ -582,12 +582,12 @@ export default function DemoPage() {
               <legend>4. Seus dados</legend>
               <label>Seu nome<input value={name} onChange={(event) => { setName(event.target.value); setIdempotencyKey(null); setManagementToken(null); }} placeholder="Como podemos te chamar?" maxLength={80} autoComplete="name" required /></label>
               <label>WhatsApp<input value={phone} onChange={(event) => { setPhone(event.target.value); setIdempotencyKey(null); setManagementToken(null); }} placeholder="(61) 99999-9999" inputMode="tel" autoComplete="tel" maxLength={24} required /></label>
-              <label className="consent"><input type="checkbox" checked={whatsappConsent} onChange={(event) => { setWhatsappConsent(event.target.checked); setIdempotencyKey(null); setManagementToken(null); }} required /><span>{isConnectedDemo ? "Aceito salvar meu contato no banco de desenvolvimento e receber um link privado para gerenciar a reserva e futuros lembretes pelo WhatsApp." : "Quero receber a confirmação e o lembrete do horário pelo WhatsApp."}</span></label>
+              <label className="consent"><input type="checkbox" checked={whatsappConsent} onChange={(event) => { setWhatsappConsent(event.target.checked); setIdempotencyKey(null); setManagementToken(null); }} /><span>Quero receber confirmação e lembrete desta reserva pelo WhatsApp (opcional).</span></label>
               <details className="booking-data-notice">
                 <summary>Como seus dados são usados</summary>
                 {isConnectedDemo ? <>
                   <p>Seu nome, telefone e dados do horário ficam no Supabase de desenvolvimento para manter a agenda e permitir que a equipe gerencie a reserva.</p>
-                  <p>Nenhuma mensagem é enviada pelo WhatsApp neste ambiente. O link privado permite consultar, remarcar ou cancelar a reserva; guarde-o só para você.</p>
+                  <p>Nenhuma mensagem é enviada pelo WhatsApp neste ambiente, mesmo com o aceite. O link privado permite consultar, remarcar ou cancelar a reserva; guarde-o só para você.</p>
                   <p>A equipe autorizada pode consultar os dados no painel, configurar uma limpeza automática ou apagar o histórico do cliente.</p>
                   {shopProfile.publicPhone && <p>Dúvidas ou pedido de remoção: <a href={`tel:${shopProfile.publicPhone}`}>fale com a barbearia</a>.</p>}
                 </> : <p>Esta prévia usa dados de exemplo. O envio não grava suas informações nem envia mensagens.</p>}
@@ -612,7 +612,7 @@ export default function DemoPage() {
               {shopProfile.publicAddress && <div className="success-detail"><span>ENDEREÇO</span><b>{shopProfile.publicAddress}</b></div>}
               {shopProfile.bookingInstructions && <p className="booking-privacy">{shopProfile.bookingInstructions}</p>}
               <div className="success-detail"><span>REFERÊNCIA</span><b>{booking.id.slice(0, 8).toUpperCase()}</b></div>
-              <div className="success-detail"><span>WHATSAPP</span><b>Nenhuma mensagem foi enviada</b></div>
+              <div className="success-detail"><span>WHATSAPP</span><b>{booking.whatsappConsent ? "Aceite registrado; envio depende da integração" : "Sem aceite; nenhum envio agendado"}</b></div>
               <div className="success-detail"><span>GERENCIAR</span><a className="booking-manage-link" href={`/demo/#manage=${booking.managementToken}`}>Abrir link privado ↗</a></div>
               <p className="booking-privacy">Guarde este link. Quem tiver acesso pode consultar, remarcar ou cancelar a reserva.</p>
             </> : <>

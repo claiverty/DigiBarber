@@ -193,7 +193,7 @@ export default function TeamBookingForm({
 
   async function createBooking(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!serviceId || !barberId || !bookingDate || !time || !whatsappConsent) return;
+    if (!serviceId || !barberId || !bookingDate || !time) return;
     setSubmitting(true);
     setError("");
     setCreatedBooking(null);
@@ -296,16 +296,16 @@ export default function TeamBookingForm({
             <input type="tel" autoComplete="tel" inputMode="tel" maxLength={20} value={customerPhone} onChange={(event) => updateBookingField(() => setCustomerPhone(event.target.value))} placeholder="(61) 99999-9999" required />
           </label>
           <label className="team-create-booking-consent">
-            <input type="checkbox" checked={whatsappConsent} onChange={(event) => updateBookingField(() => setWhatsappConsent(event.target.checked))} required />
-            O cliente autorizou confirmações e lembretes da reserva pelo WhatsApp.
+            <input type="checkbox" checked={whatsappConsent} onChange={(event) => updateBookingField(() => setWhatsappConsent(event.target.checked))} />
+            O cliente autorizou confirmações e lembretes da reserva pelo WhatsApp (opcional).
           </label>
           {availabilityError && <p className="team-message team-message-error" role="alert">{availabilityError}</p>}
           {error && <p className="team-message team-message-error" role="alert">{error}</p>}
-          <button className="button button-dark team-create-booking-submit" type="submit" disabled={submitting || catalogBusy || availabilityBusy || !time || !whatsappConsent}>
+          <button className="button button-dark team-create-booking-submit" type="submit" disabled={submitting || catalogBusy || availabilityBusy || !time}>
             {submitting ? "Salvando horário…" : selectedService ? `Criar reserva · ${selectedService.name}` : "Criar reserva"}
             <span aria-hidden="true">↗</span>
           </button>
-          <p className="team-create-booking-note">O backend confere a disponibilidade na hora de salvar e recusa conflitos. O consentimento é registrado junto da reserva.</p>
+          <p className="team-create-booking-note">O backend confere a disponibilidade na hora de salvar e recusa conflitos. A escolha sobre mensagens pelo WhatsApp fica registrada; só quem autorizou entra na fila de envio.</p>
         </form>
       )}
 
