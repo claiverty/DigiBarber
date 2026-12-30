@@ -295,9 +295,13 @@ export default function TeamPanel() {
     };
   }, [configured]);
 
-  const loadSchedule = useCallback(async (currentUser: User, date: string) => {
+  const loadSchedule = useCallback(async (
+    currentUser: User,
+    date: string,
+    options: { quiet?: boolean } = {},
+  ) => {
     if (!date) return;
-    setScheduleBusy(true);
+    if (!options.quiet) setScheduleBusy(true);
     setScheduleError("");
     try {
       const payload = await requestTeam<SchedulePayload>(
@@ -313,7 +317,7 @@ export default function TeamPanel() {
     } catch (error) {
       setScheduleError(getErrorMessage(error, "Não foi possível carregar a agenda."));
     } finally {
-      setScheduleBusy(false);
+      if (!options.quiet) setScheduleBusy(false);
     }
   }, []);
 
@@ -321,6 +325,19 @@ export default function TeamPanel() {
     if (!user || !session || !scheduleDate) return;
     void loadSchedule(user, scheduleDate);
   }, [loadSchedule, scheduleDate, session, user]);
+
+  useEffect(() => {
+    if (!user || !session || !scheduleDate) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      if (agendaView === "week") {
+        setWeekRefresh((current) => current + 1);
+        return;
+      }
+      void loadSchedule(user, scheduleDate, { quiet: true });
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [agendaView, loadSchedule, scheduleDate, session, user]);
 
   const weekDates = useMemo(() => getWeekDates(scheduleDate), [scheduleDate]);
 
