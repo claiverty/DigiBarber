@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Brand from "@/components/Brand";
 
 type Service = { id: string; name: string; durationMinutes: number; priceCents: number };
@@ -12,6 +12,7 @@ type CatalogMode = "loading" | "connected" | "example";
 
 type CatalogResponse = {
   shop?: { name?: string | null };
+  bookingWindow?: { maximumAdvanceDays?: number };
   services?: Array<{ id: string; name: string; duration_minutes: number; price_cents: number }>;
   barbers?: Array<{ id: string; name: string; serviceIds?: string[] }>;
 };
@@ -73,7 +74,7 @@ function normalizeText(value: string) {
     .trim();
 }
 
-function parseRequestedDate(value: string) {
+function parseRequestedDate(value: string, maximumAdvanceDays: number) {
   const normalized = normalizeText(value);
   const today = getLocalDate();
   if (/\bhoje\b/.test(normalized)) return today;
@@ -98,7 +99,7 @@ function parseRequestedDate(value: string) {
 
   const [year, month, day] = candidate.split("-").map(Number);
   const valid = new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10) === candidate;
-  return valid && candidate >= today && candidate <= addDays(today, 60) ? candidate : null;
+  return valid && candidate >= today && candidate <= addDays(today, maximumAdvanceDays) ? candidate : null;
 }
 
 function parseRequestedTime(value: string, availableTimes: string[]) {
@@ -116,6 +117,7 @@ export default function ConversationDemoPage() {
   const [services, setServices] = useState(sampleServices);
   const [barbers, setBarbers] = useState(sampleBarbers);
   const [catalogMode, setCatalogMode] = useState<CatalogMode>("loading");
+  const [maximumAdvanceDays, setMaximumAdvanceDays] = useState(60);
   const [step, setStep] = useState<Step>("service");
   const [messages, setMessages] = useState<ChatMessage[]>([
     { id: 0, role: "assistant", text: "Oi! Vamos encontrar um horário. Qual serviço você quer marcar?" },
@@ -126,8 +128,14 @@ export default function ConversationDemoPage() {
   const [times, setTimes] = useState<string[]>([]);
   const [selectedTime, setSelectedTime] = useState("");
   const [chatInput, setChatInput] = useState("");
+  const messagesRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const container = messagesRef.current;
+    if (container) container.scrollTop = container.scrollHeight;
+  }, [messages]);
 
   useEffect(() => {
     let current = true;
@@ -163,6 +171,10 @@ export default function ConversationDemoPage() {
           serviceIds: barber.serviceIds ?? [],
         })));
         setShopName(payload.shop?.name || "Barbearia Exemplo");
+        const horizon = payload.bookingWindow?.maximumAdvanceDays;
+        if (typeof horizon === "number" && Number.isInteger(horizon) && horizon >= 1 && horizon <= 365) {
+          setMaximumAdvanceDays(horizon);
+        }
         setCatalogMode("connected");
       } catch {
         if (current) setCatalogMode("example");
@@ -178,7 +190,7 @@ export default function ConversationDemoPage() {
     ? barbers.filter((barber) => barber.serviceIds.includes(selectedService.id))
     : [];
   const selectedBarber = availableBarbers.find((barber) => barber.id === barberId);
-  const maximumDate = addDays(getLocalDate(), 60);
+  const maximumDate = addDays(getLocalDate(), maximumAdvanceDays);
 
   function addMessage(role: ChatMessage["role"], text: string) {
     setMessages((current) => [...current, { id: current.length, role, text }]);
@@ -287,12 +299,12 @@ export default function ConversationDemoPage() {
     }
 
     if (step === "date") {
-      const date = parseRequestedDate(value);
+      const date = parseRequestedDate(value, maximumAdvanceDays);
       if (date) {
         void searchTimes(date);
       } else {
         addMessage("customer", value);
-        addMessage("assistant", "Use ‘hoje’, ‘amanhã’ ou uma data entre hoje e os próximos 60 dias.");
+        addMessage("assistant", `Use ‘hoje’, ‘amanhã’ ou uma data até ${maximumAdvanceDays} dias à frente.`);
       }
       return;
     }
@@ -344,7 +356,7 @@ export default function ConversationDemoPage() {
             <span><strong>{shopName}</strong><small>{catalogMode === "connected" ? "Catálogo de desenvolvimento" : catalogMode === "loading" ? "Carregando catálogo…" : "Dados de exemplo"}</small></span>
             <span className="conversation-mode-pill">SEM ENVIO</span>
           </header>
-          <div className="conversation-messages" aria-live="polite" aria-relevant="additions text">
+          <div className="conversation-messages" ref={messagesRef} aria-live="polite" aria-relevant="additions text">
             {messages.map((message) => (
               <p className={`conversation-bubble is-${message.role}`} key={message.id}>{message.text}</p>
             ))}
