@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import Brand from "@/components/Brand";
 
 export type TeamPanelSection =
   | "agenda"
@@ -18,17 +19,17 @@ type TeamRole = "owner" | "manager" | "barber";
 type TeamNavigationItem = { id: TeamPanelSection; label: string; icon: string };
 type TeamNavigationGroup = { label: string; items: TeamNavigationItem[] };
 
-export const teamPanelCopy: Record<TeamPanelSection, { group: string; label: string; description: string }> = {
-  agenda: { group: "OPERAÇÃO", label: "Agenda", description: "Acompanhe os horários e pedidos da barbearia." },
-  clientes: { group: "OPERAÇÃO", label: "Clientes", description: "Consulte o histórico e os dados dos clientes atendidos." },
-  horarios: { group: "MINHA ROTINA", label: "Meu expediente", description: "Ajuste os períodos em que você atende." },
-  equipe: { group: "GESTÃO", label: "Equipe", description: "Gerencie profissionais e horários de atendimento." },
-  servicos: { group: "GESTÃO", label: "Serviços", description: "Organize o catálogo de serviços oferecidos." },
-  barbearia: { group: "GESTÃO", label: "Barbearia", description: "Atualize os dados públicos da barbearia." },
-  reservas: { group: "CONFIGURAÇÃO", label: "Reservas", description: "Defina as regras para agendar, cancelar e remarcar." },
-  whatsapp: { group: "INTEGRAÇÕES", label: "WhatsApp", description: "Acompanhe a conexão e as notificações da Evolution API." },
-  ia: { group: "INTEGRAÇÕES", label: "Provedor de IA", description: "Escolha o provedor e o modelo usados pela barbearia." },
-  atividade: { group: "ACOMPANHAMENTO", label: "Atividade", description: "Consulte as alterações recentes feitas pela equipe." },
+export const teamPanelCopy: Record<TeamPanelSection, { group: string; label: string }> = {
+  agenda: { group: "OPERAÇÃO", label: "Agenda" },
+  clientes: { group: "OPERAÇÃO", label: "Clientes" },
+  horarios: { group: "MINHA ROTINA", label: "Meu expediente" },
+  equipe: { group: "GESTÃO", label: "Equipe" },
+  servicos: { group: "GESTÃO", label: "Serviços" },
+  barbearia: { group: "GESTÃO", label: "Barbearia" },
+  reservas: { group: "CONFIGURAÇÃO", label: "Reservas" },
+  whatsapp: { group: "INTEGRAÇÕES", label: "WhatsApp" },
+  ia: { group: "INTEGRAÇÕES", label: "Provedor de IA" },
+  atividade: { group: "ACOMPANHAMENTO", label: "Atividade" },
 };
 
 export function getTeamNavigationGroups(role: TeamRole): TeamNavigationGroup[] {
@@ -144,7 +145,9 @@ export default function TeamWorkspaceSidebar({
         aria-controls="team-sidebar-navigation"
         onClick={() => setMobileOpen((open) => !open)}
       >
-        <span className="team-sidebar-trigger-mark" aria-hidden="true">☰</span>
+        <svg className="team-sidebar-trigger-mark" aria-hidden="true" viewBox="0 0 20 20" fill="none">
+          <path d="M3 5.5h14M3 10h14M3 14.5h14" />
+        </svg>
         <span>Menu do painel</span>
         <span className="team-sidebar-trigger-current">{activeItem?.label ?? "Agenda"}</span>
       </button>
@@ -164,8 +167,7 @@ export default function TeamWorkspaceSidebar({
         aria-label="Navegação do painel"
       >
         <div className="team-sidebar-brand">
-          <span className="team-sidebar-brand-mark" aria-hidden="true">✳</span>
-          <span className="team-sidebar-brand-copy"><strong>DigiBarber</strong><small>PAINEL DA BARBEARIA</small></span>
+          <Brand />
           <button
             className="team-sidebar-collapse"
             type="button"
@@ -181,7 +183,7 @@ export default function TeamWorkspaceSidebar({
             onClick={() => setMobileOpen(false)}
             aria-label="Fechar menu do painel"
           >
-            ×
+            <span aria-hidden="true">×</span>
           </button>
         </div>
 

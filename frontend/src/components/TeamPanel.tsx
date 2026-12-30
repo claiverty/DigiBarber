@@ -8,6 +8,8 @@ import {
   type User,
 } from "firebase/auth";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import Brand from "@/components/Brand";
 import { getFirebaseAuth, isFirebaseClientConfigured } from "@/lib/firebase-client";
 import TeamBookingForm from "@/components/TeamBookingForm";
 import TeamBookingEditForm from "@/components/TeamBookingEditForm";
@@ -669,7 +671,6 @@ export default function TeamPanel() {
   }
 
   const canEditAllSchedules = session?.role === "owner" || session?.role === "manager";
-  const roleLabel = session?.role === "owner" ? "Proprietário" : session?.role === "manager" ? "Gerência" : "Profissional";
   const evolutionStateLabel = evolutionStatus?.state === "connected"
     ? "Conectado"
     : evolutionStatus?.state === "license_required"
@@ -685,7 +686,13 @@ export default function TeamPanel() {
               : "Desconectado";
 
   return (
-    <div className="team-content container">
+    <div className={`team-content ${user && session ? "team-content-authenticated" : "container"}`}>
+      {!(user && session) && (
+        <header className="site-header team-public-header">
+          <Brand />
+          <Link className="demo-back" href="/">Voltar ao site</Link>
+        </header>
+      )}
       {!(user && session) && (
         <div className="team-intro">
           <div>
@@ -757,9 +764,7 @@ export default function TeamPanel() {
               <div>
                 <span className="eyebrow">{teamPanelCopy[activeSection].group}</span>
                 <h1 id="team-workspace-title">{teamPanelCopy[activeSection].label}</h1>
-                <p>{teamPanelCopy[activeSection].description}</p>
               </div>
-              <span className="team-workspace-role">{roleLabel}</span>
             </header>
 
             <div className="team-workspace-panel">
