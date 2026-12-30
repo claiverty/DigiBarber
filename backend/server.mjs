@@ -491,6 +491,39 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (request.method === "GET" && requestUrl.pathname === "/api/team/notifications/preview") {
+    if (isRateLimited(address, "team-notification-preview", 30)) {
+      sendJson(response, 429, { error: "Muitas prévias. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      if (member.role !== "owner") {
+        sendJson(response, 403, { error: "Somente o proprietário pode consultar a prévia das mensagens." });
+        return;
+      }
+      const type = requestUrl.searchParams.get("type");
+      if (type !== "confirmation" && type !== "reminder") {
+        sendJson(response, 400, { error: "Tipo de mensagem inválido." });
+        return;
+      }
+      const message = getNotificationMessage({
+        customer_name: "Lucas Silva",
+        notification_type: type,
+        timezone: "America/Sao_Paulo",
+        starts_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        barbershop_name: "Barbearia Exemplo",
+        service_name: "Corte tradicional",
+        barber_name: "André",
+      });
+      sendJson(response, 200, { type, message, simulated: true });
+    } catch (error) {
+      sendTeamError(response, error, "Não foi possível montar a prévia da mensagem.");
+    }
+    return;
+  }
+
   if (request.method === "POST" && requestUrl.pathname === "/api/team/notifications/retry") {
     if (isRateLimited(address, "team-notification-retry", 8)) {
       sendJson(response, 429, { error: "Muitas tentativas. Aguarde um minuto e tente novamente." });

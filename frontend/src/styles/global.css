@@ -2349,6 +2349,55 @@ button:disabled {
 .team-notification-queue > .team-whatsapp-detail {
   margin-bottom: 0;
 }
+.team-notification-preview {
+  margin-top: 10px;
+}
+.team-notification-preview > p {
+  margin: 0 0 6px;
+  color: var(--tinta-3);
+  font-size: 9px;
+  line-height: 1.45;
+}
+.team-notification-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.team-notification-preview-actions button {
+  padding: 7px 9px;
+  border: 1px solid var(--linha);
+  border-radius: 5px;
+  background: var(--papel);
+  color: var(--tinta);
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.team-notification-preview-actions button:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}
+.team-notification-preview-actions button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.team-notification-preview-message {
+  margin: 8px 0 0;
+  padding: 9px 10px;
+  border-left: 2px solid var(--acento);
+  border-radius: 0 5px 5px 0;
+  background: var(--rebaixo);
+}
+.team-notification-preview-message small {
+  color: var(--tinta-3);
+  font-size: 8px;
+}
+.team-notification-preview-message p {
+  margin: 4px 0 0;
+  color: var(--tinta);
+  font-size: 10px;
+  line-height: 1.5;
+}
 .team-notification-failure {
   display: flex;
   align-items: center;

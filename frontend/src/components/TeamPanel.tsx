@@ -65,6 +65,7 @@ type NotificationFailure = {
   updatedAt: string;
 };
 type NotificationOverview = { enabled: boolean; failures: NotificationFailure[] };
+type NotificationPreview = { type: "confirmation" | "reminder"; message: string; simulated: true };
 type EvolutionStatus = {
   provider: "Evolution API";
   configured: boolean;
@@ -261,6 +262,8 @@ export default function TeamPanel() {
   const [evolutionError, setEvolutionError] = useState("");
   const [notificationOverview, setNotificationOverview] = useState<NotificationOverview | null>(null);
   const [notificationError, setNotificationError] = useState("");
+  const [notificationPreview, setNotificationPreview] = useState<NotificationPreview | null>(null);
+  const [previewingNotificationType, setPreviewingNotificationType] = useState<NotificationPreview["type"] | null>(null);
   const [retryingNotificationId, setRetryingNotificationId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -574,6 +577,23 @@ export default function TeamPanel() {
     }
   }
 
+  async function previewNotification(type: NotificationPreview["type"]) {
+    if (!user) return;
+    setPreviewingNotificationType(type);
+    setNotificationError("");
+    try {
+      const preview = await requestTeam<NotificationPreview>(
+        user,
+        `/api/team/notifications/preview?type=${encodeURIComponent(type)}`,
+      );
+      setNotificationPreview(preview);
+    } catch (error) {
+      setNotificationError(getErrorMessage(error, "Não foi possível montar a prévia da mensagem."));
+    } finally {
+      setPreviewingNotificationType(null);
+    }
+  }
+
   function updateShift(weekday: number, index: number, patch: Partial<Shift>) {
     setEditorShifts((current) => {
       const dayShifts = current.filter((shift) => shift.weekday === weekday);
@@ -788,6 +808,31 @@ export default function TeamPanel() {
                     ? "Confirmações e lembretes automáticos estão liberados para a fila."
                     : "Confirmações e lembretes automáticos estão pausados."}
                 </p>
+                <div className="team-notification-preview">
+                  <p>Veja o texto com dados fictícios. A prévia não envia mensagens.</p>
+                  <div className="team-notification-preview-actions">
+                    <button
+                      type="button"
+                      onClick={() => void previewNotification("confirmation")}
+                      disabled={previewingNotificationType !== null}
+                    >
+                      {previewingNotificationType === "confirmation" ? "Montando…" : "Prévia da confirmação"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void previewNotification("reminder")}
+                      disabled={previewingNotificationType !== null}
+                    >
+                      {previewingNotificationType === "reminder" ? "Montando…" : "Prévia do lembrete"}
+                    </button>
+                  </div>
+                  {notificationPreview && (
+                    <blockquote className="team-notification-preview-message" aria-live="polite">
+                      <small>Simulação · não enviada</small>
+                      <p>{notificationPreview.message}</p>
+                    </blockquote>
+                  )}
+                </div>
                 {notificationError && <p className="team-message team-message-error" role="alert">{notificationError}</p>}
                 {notificationOverview?.failures.map((failure) => (
                   <article className="team-notification-failure" key={failure.id}>
