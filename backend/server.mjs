@@ -1428,6 +1428,14 @@ const server = createServer(async (request, response) => {
       const barberResult = await pool.query(
         "select * from public.get_demo_public_barbers()",
       );
+      const bookingHorizonResult = await pool.query(
+        "select public.get_demo_public_booking_horizon() as maximum_advance_days",
+      );
+      const maximumAdvanceDays = bookingHorizonResult.rows[0]?.maximum_advance_days;
+      if (!Number.isInteger(maximumAdvanceDays) || maximumAdvanceDays < 1 || maximumAdvanceDays > 60) {
+        sendJson(response, 503, { error: "A janela de agendamento não está disponível." });
+        return;
+      }
 
       sendJson(response, 200, {
         shop: {
@@ -1438,6 +1446,7 @@ const server = createServer(async (request, response) => {
           publicPhone: shop.public_phone,
           bookingInstructions: shop.booking_instructions,
         },
+        bookingWindow: { maximumAdvanceDays },
         services: serviceResult.rows,
         barbers: barberResult.rows.map((row) => ({
           id: row.barber_id,

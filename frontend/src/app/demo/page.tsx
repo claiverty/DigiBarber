@@ -42,6 +42,7 @@ type CatalogResponse = {
     publicPhone: string;
     bookingInstructions: string;
   };
+  bookingWindow?: { maximumAdvanceDays?: number };
   services: Array<{
     id: string;
     name: string;
@@ -122,31 +123,42 @@ function makeSaoPauloDate(value: string) {
   return new Date(Date.UTC(year, month - 1, day, 15));
 }
 
-function getUpcomingDays(): DateChoice[] {
+function addCalendarDays(value: string, days: number) {
+  const [year, month, day] = value.split("-").map(Number);
+  return getSaoPauloDate(new Date(Date.UTC(year, month - 1, day + days, 15)));
+}
+
+function getDateChoice(value: string): DateChoice {
+  const today = getSaoPauloDate(new Date());
+  const offset = Math.round((makeSaoPauloDate(value).getTime() - makeSaoPauloDate(today).getTime()) / 86_400_000);
+  const date = makeSaoPauloDate(value);
+  const title = offset === 0
+    ? "Hoje"
+    : offset === 1
+      ? "Amanhã"
+      : new Intl.DateTimeFormat("pt-BR", { timeZone, weekday: "short" })
+          .format(date)
+          .replace(/\.$/, "");
+  const subtitle = new Intl.DateTimeFormat("pt-BR", {
+    timeZone,
+    day: "2-digit",
+    month: "short",
+  }).format(date).replace(/\.$/, "");
+
+  return { value, title, subtitle };
+}
+
+function getUpcomingDays(maxAdvanceDays = 60): DateChoice[] {
   const today = getSaoPauloDate(new Date());
   const [year, month, day] = today.split("-").map(Number);
   const choices: DateChoice[] = [];
 
-  for (let offset = 0; offset <= 14 && choices.length < 3; offset += 1) {
+  for (let offset = 0; offset <= maxAdvanceDays && choices.length < 3; offset += 1) {
     const date = new Date(Date.UTC(year, month - 1, day + offset, 15));
     const weekday = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(date);
     if (weekday === "Sun" || weekday === "Mon") continue;
 
-    const value = getSaoPauloDate(date);
-    const title = offset === 0
-      ? "Hoje"
-      : offset === 1
-        ? "Amanhã"
-        : new Intl.DateTimeFormat("pt-BR", { timeZone, weekday: "short" })
-            .format(date)
-            .replace(/\.$/, "");
-    const subtitle = new Intl.DateTimeFormat("pt-BR", {
-      timeZone,
-      day: "2-digit",
-      month: "short",
-    }).format(date).replace(/\.$/, "");
-
-    choices.push({ value, title, subtitle });
+    choices.push(getDateChoice(getSaoPauloDate(date)));
   }
 
   return choices;
@@ -158,6 +170,15 @@ function formatBookingDate(value: string) {
     dateStyle: "full",
     timeStyle: "short",
   }).format(new Date(value));
+}
+
+function formatCalendarDate(value: string) {
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone,
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  }).format(makeSaoPauloDate(value));
 }
 
 function createManagementToken() {
@@ -179,6 +200,7 @@ export default function DemoPage() {
     bookingInstructions: "",
   });
   const [catalogStatus, setCatalogStatus] = useState<CatalogStatus>("loading");
+  const [maximumAdvanceDays, setMaximumAdvanceDays] = useState(60);
   const [days, setDays] = useState<DateChoice[]>([]);
   const [selectedDate, setSelectedDate] = useState("");
   const [availableTimes, setAvailableTimes] = useState(exampleTimes);
@@ -198,7 +220,7 @@ export default function DemoPage() {
   useEffect(() => {
     const upcomingDays = getUpcomingDays();
     setDays(upcomingDays);
-    setSelectedDate(upcomingDays[0]?.value ?? "");
+    setSelectedDate(upcomingDays[0]?.value ?? getSaoPauloDate(new Date()));
   }, []);
 
   useEffect(() => {
@@ -240,6 +262,17 @@ export default function DemoPage() {
 
         if (!isCurrent) return;
 
+        const configuredHorizon = catalog.bookingWindow?.maximumAdvanceDays;
+        const horizon = typeof configuredHorizon === "number"
+          && Number.isInteger(configuredHorizon)
+          && configuredHorizon >= 1
+          && configuredHorizon <= 60
+          ? configuredHorizon
+          : 60;
+        const nextDays = getUpcomingDays(horizon);
+        const today = getSaoPauloDate(new Date());
+        const lastDate = addCalendarDays(today, horizon);
+
         setServices(catalogServices);
         const catalogBarbers = catalog.barbers.map((item) => ({
           ...item,
@@ -264,6 +297,11 @@ export default function DemoPage() {
           publicPhone: catalog.shop.publicPhone ?? "",
           bookingInstructions: catalog.shop.bookingInstructions ?? "",
         });
+        setMaximumAdvanceDays(horizon);
+        setDays(nextDays);
+        setSelectedDate((current) => current >= today && current <= lastDate
+          ? current
+          : nextDays[0]?.value ?? today);
         setCatalogStatus("connected");
       } catch {
         if (isCurrent) setCatalogStatus("unavailable");
@@ -326,7 +364,9 @@ export default function DemoPage() {
     [barbers, serviceId],
   );
   const selectedBarber = availableBarbers.find((item) => item.id === barberId) ?? availableBarbers[0];
-  const selectedDay = days.find((item) => item.value === selectedDate);
+  const selectedDay = selectedDate ? days.find((item) => item.value === selectedDate) ?? getDateChoice(selectedDate) : undefined;
+  const minimumBookingDate = getSaoPauloDate(new Date());
+  const maximumBookingDate = addCalendarDays(minimumBookingDate, maximumAdvanceDays);
   const isConnectedDemo = catalogStatus === "connected";
   const selectedTimeIsAvailable = !isConnectedDemo
     || (availabilityStatus === "ready" && time && availableTimes.includes(time));
@@ -497,6 +537,22 @@ export default function DemoPage() {
                   </button>
                 ))}
               </div>
+              <label className="booking-date-picker" htmlFor="booking-date">
+                <span>Escolher outra data</span>
+                <input
+                  id="booking-date"
+                  type="date"
+                  min={minimumBookingDate}
+                  max={maximumBookingDate}
+                  value={selectedDate}
+                  onChange={(event) => {
+                    updateSelection(() => setSelectedDate(event.target.value));
+                    setTime(null);
+                  }}
+                  aria-describedby="booking-date-limit"
+                />
+                <small id="booking-date-limit">Até {formatCalendarDate(maximumBookingDate)}</small>
+              </label>
               <div className="time-options">
                 {availableTimes.map((item) => (
                   <button

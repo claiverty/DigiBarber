@@ -842,6 +842,35 @@ button:disabled {
   color: var(--tinta-3);
   margin-top: 5px;
 }
+.booking-date-picker {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: center;
+  gap: 7px 10px;
+  margin-top: 9px;
+  padding: 9px 10px;
+  border: 1px solid var(--linha);
+  border-radius: 6px;
+  color: var(--tinta-2);
+  background: var(--superficie);
+  font-size: 9px;
+}
+.booking-date-picker input {
+  width: 160px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--linha-forte);
+  border-radius: 5px;
+  color: var(--tinta);
+  background: var(--papel);
+  font: 10px var(--sans);
+}
+.booking-date-picker small {
+  grid-column: 1/-1;
+  color: var(--tinta-3);
+  font: 8px var(--mono);
+}
 .time-options {
   display: grid;
   grid-template-columns: repeat(4,1fr);
