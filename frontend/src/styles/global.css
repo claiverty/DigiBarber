@@ -1523,6 +1523,42 @@ button:disabled {
   justify-self: start;
   margin-top: 3px;
 }
+.conversation-text-entry {
+  display: flex;
+  gap: 7px;
+  margin-top: 10px;
+}
+.conversation-text-entry input {
+  min-width: 0;
+  flex: 1;
+  height: 40px;
+  padding: 0 11px;
+  border: 1px solid var(--linha);
+  border-radius: 6px;
+  background: var(--papel);
+  color: var(--tinta);
+  font: 10px var(--sans);
+}
+.conversation-text-entry button {
+  min-width: 68px;
+  padding: 0 12px;
+  border: 1px solid var(--tinta);
+  border-radius: 6px;
+  background: var(--tinta);
+  color: var(--papel);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.conversation-text-entry button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+.conversation-text-entry input:focus-visible,
+.conversation-text-entry button:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}
 .conversation-error {
   margin: 9px 0 0;
   color: var(--alerta);

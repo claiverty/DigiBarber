@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Brand from "@/components/Brand";
 
 type Service = { id: string; name: string; durationMinutes: number; priceCents: number };
@@ -63,6 +63,54 @@ function formatPrice(value: number) {
   }).format(value / 100);
 }
 
+function normalizeText(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9:/\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseRequestedDate(value: string) {
+  const normalized = normalizeText(value);
+  const today = getLocalDate();
+  if (/\bhoje\b/.test(normalized)) return today;
+  if (/\bamanha\b/.test(normalized)) return addDays(today, 1);
+
+  const isoDate = value.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+  const brazilianDate = value.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+  let candidate = "";
+  if (isoDate) {
+    candidate = isoDate[0];
+  } else if (brazilianDate) {
+    const month = Number(brazilianDate[2]);
+    const day = Number(brazilianDate[1]);
+    const yearText = brazilianDate[3];
+    const currentYear = Number(today.slice(0, 4));
+    let year = yearText ? Number(yearText) : currentYear;
+    if (yearText?.length === 2) year += 2000;
+    candidate = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    if (!yearText && candidate < today) candidate = `${year + 1}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+  if (!candidate) return null;
+
+  const [year, month, day] = candidate.split("-").map(Number);
+  const valid = new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10) === candidate;
+  return valid && candidate >= today && candidate <= addDays(today, 60) ? candidate : null;
+}
+
+function parseRequestedTime(value: string, availableTimes: string[]) {
+  const match = normalizeText(value).match(/\b(\d{1,2})(?:\s*[:h]\s*(\d{2}))?\b/);
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2] ?? "0");
+  if (hour > 23 || minute > 59) return null;
+  const candidate = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  return availableTimes.find((time) => time === candidate) ?? null;
+}
+
 export default function ConversationDemoPage() {
   const [shopName, setShopName] = useState("Barbearia Exemplo");
   const [services, setServices] = useState(sampleServices);
@@ -77,6 +125,7 @@ export default function ConversationDemoPage() {
   const [selectedDate, setSelectedDate] = useState(getLocalDate());
   const [times, setTimes] = useState<string[]>([]);
   const [selectedTime, setSelectedTime] = useState("");
+  const [chatInput, setChatInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -152,19 +201,20 @@ export default function ConversationDemoPage() {
     addMessage("assistant", "Qual dia funciona melhor? Escolha uma data e eu consulto a agenda.");
   }
 
-  async function searchTimes() {
-    if (!selectedService || !selectedBarber || !selectedDate) return;
+  async function searchTimes(date = selectedDate) {
+    if (!selectedService || !selectedBarber || !date) return;
     setBusy(true);
     setError("");
     setTimes([]);
     setSelectedTime("");
-    addMessage("customer", formatDate(selectedDate));
+    setSelectedDate(date);
+    addMessage("customer", formatDate(date));
 
     try {
       let available: string[];
       if (catalogMode === "connected") {
         const query = new URLSearchParams({
-          date: selectedDate,
+          date,
           serviceId: selectedService.id,
           barberId: selectedBarber.id,
         });
@@ -186,7 +236,7 @@ export default function ConversationDemoPage() {
       setTimes(available);
       setStep("time");
       addMessage("assistant", available.length
-        ? `Tenho estes horários livres para ${formatDate(selectedDate)}. Qual você prefere?`
+        ? `Tenho estes horários livres para ${formatDate(date)}. Qual você prefere?`
         : "Não achei horários livres nessa data. Escolha outra e eu consulto de novo.");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Não consegui consultar a agenda.");
@@ -203,6 +253,61 @@ export default function ConversationDemoPage() {
     addMessage("assistant", `Perfeito. ${selectedService?.name} com ${selectedBarber?.name}, ${formatDate(selectedDate)} às ${value}. Esta é uma prévia do atendimento.`);
   }
 
+  function submitChatMessage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const value = chatInput.trim();
+    if (!value || busy) return;
+    setChatInput("");
+    setError("");
+
+    if (step === "service") {
+      const normalized = normalizeText(value);
+      const service = services.find((item) => normalized.includes(normalizeText(item.name)));
+      if (service) {
+        chooseService(service);
+      } else {
+        addMessage("customer", value);
+        addMessage("assistant", "Não encontrei esse serviço. Escolha uma opção ou escreva o nome como aparece no catálogo.");
+      }
+      return;
+    }
+
+    if (step === "barber") {
+      const normalized = normalizeText(value);
+      const barber = availableBarbers.find((item) => normalized.includes(normalizeText(item.name)));
+      const anyBarber = /\b(qualquer|tanto faz|sem preferencia)\b/.test(normalized);
+      const selection = barber ?? (anyBarber ? availableBarbers[0] : undefined);
+      if (selection) {
+        chooseBarber(selection);
+      } else {
+        addMessage("customer", value);
+        addMessage("assistant", "Não identifiquei o profissional. Escolha um nome da lista ou diga ‘qualquer’.");
+      }
+      return;
+    }
+
+    if (step === "date") {
+      const date = parseRequestedDate(value);
+      if (date) {
+        void searchTimes(date);
+      } else {
+        addMessage("customer", value);
+        addMessage("assistant", "Use ‘hoje’, ‘amanhã’ ou uma data entre hoje e os próximos 60 dias.");
+      }
+      return;
+    }
+
+    if (step === "time") {
+      const time = parseRequestedTime(value, times);
+      if (time) {
+        chooseTime(time);
+      } else {
+        addMessage("customer", value);
+        addMessage("assistant", "Esse horário não está na lista disponível. Escolha um dos horários mostrados.");
+      }
+    }
+  }
+
   function restart() {
     setStep("service");
     setServiceId("");
@@ -210,6 +315,7 @@ export default function ConversationDemoPage() {
     setSelectedDate(getLocalDate());
     setTimes([]);
     setSelectedTime("");
+    setChatInput("");
     setError("");
     setMessages([{ id: 0, role: "assistant", text: "Oi! Vamos encontrar um horário. Qual serviço você quer marcar?" }]);
   }
@@ -225,10 +331,10 @@ export default function ConversationDemoPage() {
         <div className="conversation-copy">
           <span className="eyebrow">PRÉVIA CONVERSACIONAL · SEM WHATSAPP</span>
           <h1>Teste o fluxo antes de conectar um número.</h1>
-          <p>Escolha serviço, profissional e horário como numa conversa. A agenda pode ser consultada, mas esta simulação não cria reserva nem envia mensagem.</p>
+          <p>Escreva ou escolha serviço, profissional, data e horário como numa conversa. A agenda pode ser consultada, mas esta simulação não cria reserva nem envia mensagem.</p>
           <div className="conversation-safety-note">
             <span aria-hidden="true">✳</span>
-            <p>Este protótipo é guiado por opções. Ainda não usa modelo de IA nem grava dados de cliente.</p>
+            <p>As frases são reconhecidas por regras locais. Ainda não usa modelo de IA nem grava dados de cliente.</p>
           </div>
           <Link className="conversation-back-link" href="/demo/">Abrir o agendamento normal ↗</Link>
         </div>
@@ -288,6 +394,22 @@ export default function ConversationDemoPage() {
                 <span>Nenhuma reserva foi criada.</span>
                 <button type="button" className="conversation-secondary-action" onClick={restart}>Simular outra conversa ↺</button>
               </div>
+            )}
+            {step !== "summary" && (
+              <form className="conversation-text-entry" onSubmit={submitChatMessage}>
+                <input
+                  value={chatInput}
+                  onChange={(event) => setChatInput(event.target.value)}
+                  placeholder={step === "service" ? "Digite o serviço…" : step === "barber" ? "Digite um nome ou ‘qualquer’…" : step === "date" ? "Digite ‘amanhã’ ou 15/01…" : "Digite um horário, como 10h30…"}
+                  aria-label="Escreva sua resposta para a simulação"
+                  maxLength={120}
+                  autoComplete="off"
+                  disabled={busy || catalogMode === "loading"}
+                />
+                <button type="submit" disabled={!chatInput.trim() || busy || catalogMode === "loading"}>
+                  {busy ? "Consultando…" : "Enviar"}
+                </button>
+              </form>
             )}
             {error && <p className="conversation-error" role="alert">{error}</p>}
           </div>
