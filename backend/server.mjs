@@ -539,6 +539,39 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (request.method === "GET" && requestUrl.pathname === "/api/team/booking-audit") {
+    if (isRateLimited(address, "team-booking-audit", 30)) {
+      sendJson(response, 429, { error: "Muitas consultas. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      if (member.role !== "owner" && member.role !== "manager") {
+        sendJson(response, 403, { error: "O histórico de alterações é restrito à gerência." });
+        return;
+      }
+      const result = await pool.query(
+        "select * from public.get_demo_team_booking_audit($1)",
+        [member.email],
+      );
+      sendJson(response, 200, {
+        events: result.rows.map((row) => ({
+          id: row.event_id,
+          bookingId: row.booking_id,
+          action: row.action,
+          actorEmail: row.actor_email,
+          previousStartsAt: row.previous_starts_at,
+          startsAt: row.starts_at,
+          occurredAt: row.occurred_at,
+        })),
+      });
+    } catch (error) {
+      sendTeamError(response, error, "Não foi possível carregar o histórico de alterações.");
+    }
+    return;
+  }
+
   if (request.method === "GET" && requestUrl.pathname === "/api/team/customers") {
     if (isRateLimited(address, "team-customers", 30)) {
       sendJson(response, 429, { error: "Muitas consultas. Tente novamente em instantes." });
@@ -1252,11 +1285,12 @@ const server = createServer(async (request, response) => {
 
       const result = await pool.query(
         `select booking_id, service_id, service_name, barber_id, barber_name, starts_at, ends_at
-         from public.create_demo_booking(
-           $1::uuid, $2::uuid, $3::date, $4::time, $5::text, $6::text,
-           $7::boolean, $8::uuid, $9::bytea
+         from public.create_demo_team_booking(
+           $1::text, $2::uuid, $3::uuid, $4::date, $5::time, $6::text, $7::text,
+           $8::boolean, $9::uuid, $10::bytea
          )`,
         [
+          member.email,
           serviceId,
           barberId,
           bookingDate,

@@ -1409,6 +1409,68 @@ button:disabled {
 .team-booking-policy-card {
   margin-top: 17px;
 }
+.team-booking-audit-card {
+  margin-top: 17px;
+}
+.team-booking-audit-note {
+  margin: 0 0 12px;
+  color: var(--tinta-3);
+  font-size: 9px;
+  line-height: 1.5;
+}
+.team-booking-audit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.team-booking-audit-event {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 0;
+  border-top: 1px solid var(--linha);
+}
+.team-booking-audit-mark {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: var(--tinta-3);
+}
+.team-booking-audit-mark.is-created {
+  background: var(--acao);
+}
+.team-booking-audit-mark.is-cancelled {
+  background: #b65d52;
+}
+.team-booking-audit-copy {
+  min-width: 0;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+.team-booking-audit-copy strong {
+  color: var(--tinta);
+  font: 500 11px/1.45 var(--sans);
+}
+.team-booking-audit-copy span {
+  color: var(--tinta-3);
+  font: 8px/1.4 var(--mono);
+  overflow-wrap: anywhere;
+}
+.team-booking-audit-reference {
+  flex: 0 0 auto;
+  padding: 4px 6px;
+  border-radius: 4px;
+  color: var(--tinta-3);
+  background: var(--superficie);
+  font: 8px var(--mono);
+}
 .team-shop-profile-card {
   margin-top: 17px;
 }

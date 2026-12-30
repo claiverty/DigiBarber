@@ -14,6 +14,7 @@ import TeamBookingEditForm from "@/components/TeamBookingEditForm";
 import TeamBlockForm from "@/components/TeamBlockForm";
 import TeamCustomersPanel from "@/components/TeamCustomersPanel";
 import TeamBookingPolicyPanel from "@/components/TeamBookingPolicyPanel";
+import TeamBookingAuditPanel from "@/components/TeamBookingAuditPanel";
 import TeamShopProfilePanel from "@/components/TeamShopProfilePanel";
 import TeamServicesPanel from "@/components/TeamServicesPanel";
 import TeamStaffManagementPanel from "@/components/TeamStaffManagementPanel";
@@ -212,6 +213,7 @@ export default function TeamPanel() {
   const [schedule, setSchedule] = useState<SchedulePayload>({ appointments: [], staff: [], blocks: [] });
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [scheduleError, setScheduleError] = useState("");
+  const [auditRevision, setAuditRevision] = useState(0);
   const [weekSchedules, setWeekSchedules] = useState<Record<string, SchedulePayload>>({});
   const [weekBusy, setWeekBusy] = useState(false);
   const [weekError, setWeekError] = useState("");
@@ -423,6 +425,7 @@ export default function TeamPanel() {
         method: "POST",
         body: JSON.stringify({ bookingId: appointment.id }),
       });
+      setAuditRevision((current) => current + 1);
       setNotice("Reserva cancelada; o horário voltou a ficar disponível.");
       if (agendaView === "week") setWeekRefresh((current) => current + 1);
       else await loadSchedule(user, scheduleDate);
@@ -631,6 +634,7 @@ export default function TeamPanel() {
               session={session}
               onClose={() => setShowBookingForm(false)}
               onCreated={(date) => {
+                setAuditRevision((current) => current + 1);
                 setNotice("Reserva criada e adicionada à agenda.");
                 if (date !== scheduleDate) setScheduleDate(date);
                 else if (agendaView === "week") setWeekRefresh((current) => current + 1);
@@ -659,6 +663,7 @@ export default function TeamPanel() {
               appointment={editingAppointment}
               onClose={() => setEditingAppointment(null)}
               onUpdated={(date) => {
+                setAuditRevision((current) => current + 1);
                 setEditingAppointment(null);
                 setNotice("Reserva atualizada na agenda.");
                 const dateChanged = date !== scheduleDate;
@@ -939,6 +944,9 @@ export default function TeamPanel() {
           )}
           {user && (session.role === "owner" || session.role === "manager") && (
             <TeamBookingPolicyPanel user={user} />
+          )}
+          {user && (session.role === "owner" || session.role === "manager") && (
+            <TeamBookingAuditPanel user={user} refreshRevision={auditRevision} />
           )}
         </>
       )}
