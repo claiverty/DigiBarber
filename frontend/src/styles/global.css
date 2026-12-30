@@ -1129,6 +1129,38 @@ button:disabled {
   font-size: 9px;
   line-height: 1.5;
 }
+.booking-manager-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 14px;
+  color: var(--tinta-2);
+  font-size: 9px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.booking-manager-consent input {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin: 1px 0 0;
+  accent-color: var(--ok);
+}
+.booking-manager-consent input:disabled {
+  cursor: wait;
+}
+.booking-manager-consent strong,.booking-manager-consent small {
+  display: block;
+}
+.booking-manager-consent strong {
+  color: var(--tinta);
+  font-weight: 600;
+}
+.booking-manager-consent small {
+  margin-top: 2px;
+  color: var(--tinta-3);
+  font-size: 8px;
+}
 .booking-manager-notice {
   margin: 12px 0 0;
   color: var(--ok);

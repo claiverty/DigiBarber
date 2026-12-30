@@ -11,6 +11,7 @@ type ManagedBooking = {
   startsAt: string;
   endsAt: string;
   status: "pending" | "confirmed" | "cancelled";
+  whatsappConsent?: boolean;
 };
 
 type BookingPayload = {
@@ -63,7 +64,7 @@ function formatBookingDate(value: string) {
 async function postBookingAction(
   apiBase: string,
   path: string,
-  body: Record<string, string>,
+  body: Record<string, unknown>,
 ) {
   const response = await fetch(`${apiBase}${path}`, {
     method: "POST",
@@ -88,7 +89,7 @@ export default function BookingManager({ apiUrl }: { apiUrl?: string }) {
   const [accessInput, setAccessInput] = useState("");
   const [booking, setBooking] = useState<ManagedBooking | null>(null);
   const [lookupPending, setLookupPending] = useState(false);
-  const [actionPending, setActionPending] = useState<"cancel" | "reschedule" | null>(null);
+  const [actionPending, setActionPending] = useState<"cancel" | "reschedule" | "whatsapp-consent" | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [rescheduleDate, setRescheduleDate] = useState("");
@@ -235,6 +236,30 @@ export default function BookingManager({ apiUrl }: { apiUrl?: string }) {
     }
   }
 
+  async function updateWhatsappConsent(whatsappConsent: boolean) {
+    const managementToken = extractManagementToken(accessInput);
+    if (!apiBase || !managementToken) return;
+    setActionPending("whatsapp-consent");
+    setError("");
+    setNotice("");
+    try {
+      const result = await postBookingAction(apiBase, "/api/demo/bookings/whatsapp-consent", {
+        managementToken,
+        whatsappConsent,
+      });
+      setBooking(result);
+      setNotice(whatsappConsent
+        ? result.status === "pending"
+          ? "Autorização registrada. As mensagens só poderão entrar na fila depois que a equipe confirmar o pedido."
+          : "Autorização registrada para as notificações futuras desta reserva."
+        : "Autorização retirada. Notificações ainda não enviadas serão canceladas; uma mensagem já enviada não pode ser recolhida.");
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Não foi possível atualizar o aceite de WhatsApp.");
+    } finally {
+      setActionPending(null);
+    }
+  }
+
   const canReschedule = Boolean(
     booking
     && booking.status === "confirmed"
@@ -296,6 +321,24 @@ export default function BookingManager({ apiUrl }: { apiUrl?: string }) {
             </div>
 
             {booking.status === "pending" && <p className="booking-manager-hint">A equipe ainda precisa confirmar este pedido. O horário fica reservado enquanto isso.</p>}
+            {canCancel && typeof booking.whatsappConsent === "boolean" && (
+              <label className="booking-manager-consent">
+                <input
+                  type="checkbox"
+                  checked={booking.whatsappConsent}
+                  disabled={actionPending !== null}
+                  onChange={(event) => void updateWhatsappConsent(event.target.checked)}
+                />
+                <span>
+                  <strong>Receber confirmação e lembrete pelo WhatsApp</strong>
+                  <small>
+                    {actionPending === "whatsapp-consent"
+                      ? "Salvando autorização…"
+                      : "Você pode alterar esse aceite enquanto o horário ainda não começou."}
+                  </small>
+                </span>
+              </label>
+            )}
             {canCancel ? (
               <div className="booking-manager-actions">
                 {canReschedule && <form onSubmit={rescheduleBooking}>

@@ -109,6 +109,7 @@ Cada push na branch `main` gera o site estático a partir de `frontend/` e publi
 - [x] Proprietário e gerência podem definir uma retenção automática; a limpeza permanece desativada por padrão.
 - [x] Cliente vê um aviso contextual sobre os dados da reserva, o link privado e o envio de mensagens no ambiente de desenvolvimento.
 - [x] Cliente pode recusar confirmação e lembretes pelo WhatsApp sem perder a opção de agendar.
+- [x] Cliente pode conceder ou retirar o aceite de WhatsApp pelo link privado da reserva; a fila é atualizada no banco.
 - [x] Proprietário e gerência podem exigir confirmação manual dos novos pedidos; o modo automático continua como padrão.
 - [x] Proprietário e gerência podem configurar antecedência mínima, horizonte de agendamento e prazos de cancelamento e remarcação.
 - [x] Proprietário e gerência podem editar os dados públicos da barbearia exibidos no agendamento.

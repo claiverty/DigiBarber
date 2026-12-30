@@ -105,6 +105,9 @@ function getBookingPayload(row) {
     startsAt: row.starts_at,
     endsAt: row.ends_at,
     status: row.status,
+    ...(typeof row.whatsapp_consent === "boolean"
+      ? { whatsappConsent: row.whatsapp_consent }
+      : {}),
   };
 }
 
@@ -1757,8 +1760,8 @@ const server = createServer(async (request, response) => {
 
       const result = await pool.query(
         `select booking_id, service_id, service_name, barber_id, barber_name,
-                starts_at, ends_at, status
-         from public.get_demo_booking($1::bytea)`,
+                starts_at, ends_at, status, whatsapp_consent
+         from public.get_demo_booking_with_consent($1::bytea)`,
         [hashManagementToken(managementToken)],
       );
       const booking = result.rows[0];
@@ -1774,6 +1777,47 @@ const server = createServer(async (request, response) => {
         return;
       }
       sendJson(response, 503, { error: "Não foi possível consultar a reserva." });
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/demo/bookings/whatsapp-consent") {
+    if (isRateLimited(address, "booking-whatsapp-consent", 12)) {
+      sendJson(response, 429, { error: "Muitas tentativas. Aguarde um minuto e tente novamente." });
+      return;
+    }
+
+    try {
+      const body = await readJson(request);
+      const managementToken = body?.managementToken;
+      const whatsappConsent = body?.whatsappConsent;
+      if (
+        !managementTokenPattern.test(managementToken ?? "")
+        || typeof whatsappConsent !== "boolean"
+      ) {
+        sendJson(response, 400, { error: "Informe o link da reserva e uma opção de aceite válida." });
+        return;
+      }
+
+      const result = await pool.query(
+        `select booking_id, service_id, service_name, barber_id, barber_name,
+                starts_at, ends_at, status, whatsapp_consent
+         from public.update_demo_booking_whatsapp_consent($1::bytea, $2::boolean)`,
+        [hashManagementToken(managementToken), whatsappConsent],
+      );
+      const booking = result.rows[0];
+      if (!booking) {
+        sendJson(response, 409, { error: "O aceite só pode ser alterado antes do horário começar." });
+        return;
+      }
+
+      sendJson(response, 200, { booking: getBookingPayload(booking) });
+    } catch (error) {
+      if (error.status) {
+        sendJson(response, error.status, { error: "Confira o link enviado e a opção de aceite." });
+        return;
+      }
+      sendJson(response, 503, { error: "Não foi possível atualizar o aceite de WhatsApp." });
     }
     return;
   }
