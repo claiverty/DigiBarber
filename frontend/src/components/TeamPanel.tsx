@@ -12,6 +12,7 @@ import { getFirebaseAuth, isFirebaseClientConfigured } from "@/lib/firebase-clie
 import TeamBookingForm from "@/components/TeamBookingForm";
 import TeamBookingEditForm from "@/components/TeamBookingEditForm";
 import TeamBlockForm from "@/components/TeamBlockForm";
+import TeamCustomersPanel from "@/components/TeamCustomersPanel";
 
 type TeamRole = "owner" | "manager" | "barber";
 type TeamSession = { email: string; role: TeamRole; barberId: string | null };
@@ -911,6 +912,7 @@ export default function TeamPanel() {
               )}
             </section>
           </div>
+          {user && <TeamCustomersPanel user={user} />}
         </>
       )}
     </div>

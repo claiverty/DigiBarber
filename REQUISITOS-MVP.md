@@ -2,7 +2,7 @@
 
 **Data:** 29/12/2026
 
-**Status:** MVP em implementação; catálogo, reservas, autoatendimento, agenda diária/semanal, criação, edição, reagendamento e cancelamento manual, bloqueios de período e fila durável de confirmações/lembretes estão implementados. O dispatcher fica pausado até o número comercial do piloto ser conectado.
+**Status:** MVP em implementação; catálogo, reservas, autoatendimento, agenda diária/semanal, criação, edição, reagendamento e cancelamento manual, bloqueios, busca e histórico de clientes com escopo por papel e fila durável de confirmações/lembretes estão implementados. O dispatcher fica pausado até o número comercial do piloto ser conectado.
 
 **Escopo:** MVP de agenda online e atendimento por WhatsApp para barbearias.
 
@@ -49,7 +49,7 @@ O sistema nasce como SaaS multiempresa: cada barbearia tem seus próprios dados,
 - Ver agenda por dia e semana.
 - Criar, editar, confirmar e cancelar reservas manualmente.
 - Bloquear períodos para folga, atraso, reunião ou manutenção.
-- Ver cadastro e histórico básico dos clientes.
+- Buscar clientes por nome ou telefone e ver histórico de reservas dentro do escopo permitido para cada papel.
 - Acompanhar o estado da conexão do WhatsApp e ativar/desativar a IA.
 - Ver avisos de falha no envio e permitir reenvio manual.
 
@@ -89,9 +89,9 @@ Google Calendar pode entrar depois como espelho opcional. Não será a fonte da 
 
 ### Banco e hospedagem
 
-**Desenvolvimento:** o DigiBarber usa o projeto Supabase DigiBarber-dev, na região de São Paulo. A API local conecta pelo Session Pooler com o role digibarber_catalog_reader. Esse role pode consultar somente as tabelas do catálogo e executar apenas funções fechadas de disponibilidade, reserva e autoatendimento por token. Não pode consultar a tabela de reservas nem gravar diretamente nela. A tabela de reservas tem RLS habilitada e não expõe políticas a anon ou authenticated. A senha fica em DATABASE_URL no .env local ignorado pelo Git; Compose passa essa variável apenas ao serviço da API. O navegador não recebe senha, chave secreta nem chave de banco.
+**Desenvolvimento:** o DigiBarber usa o projeto Supabase DigiBarber-dev, na região de São Paulo. A API local conecta pelo Session Pooler com o role digibarber_catalog_reader. Esse role pode consultar as tabelas do catálogo e executar funções fechadas de agenda, reservas, autoatendimento por token e painel de equipe. Não tem leitura direta da tabela de reservas nem escrita direta em tabelas; funções de clientes verificam a associação ativa e limitam resultados ao profissional autenticado ou à equipe inteira para proprietário e gerência. A tabela de reservas tem RLS habilitada e não expõe políticas a anon ou authenticated. A senha fica em DATABASE_URL no .env local ignorado pelo Git; Compose passa essa variável apenas ao serviço da API. O navegador não recebe senha, chave secreta nem chave de banco.
 
-**Reservas de desenvolvimento:** a demonstração local salva reservas de teste no Supabase e o PostgreSQL serializa tentativas para impedir horários sobrepostos para o mesmo profissional. A operação está limitada à barbearia fictícia, a dois profissionais e aos expedientes iniciais cadastrados no banco (terça a sábado, 09h30–12h e 13h30–19h), servidos pela API local. Cada reserva pode ser consultada, remarcada ou cancelada com um token aleatório de 256 bits. O servidor guarda somente o hash SHA-256 do token; o token é entregue uma vez no fragmento de um link privado e não aparece em logs HTTP. O acesso de alteração vale até o início do horário, e as funções SQL expõem somente os dados mínimos da reserva. O painel da equipe autentica usuários pelo Firebase e permite consultar a agenda, editar dados do cliente, reagendar e cancelar reservas, além de ajustar expedientes. Para cada reserva com consentimento, uma fila privada cria a confirmação e agenda o lembrete uma hora antes; cancelamentos, alterações de contato e remarcações atualizam a fila. O worker envia apenas quando `WHATSAPP_NOTIFICATIONS_ENABLED=true` e a instância está conectada. Ele repete somente respostas explícitas de limite temporário, até cinco tentativas, e deixa resultados de entrega incertos para revisão manual. Continue usando dados fictícios até definir retenção e privacidade para produção.
+**Reservas de desenvolvimento:** a demonstração local salva reservas de teste no Supabase e o PostgreSQL serializa tentativas para impedir horários sobrepostos para o mesmo profissional. A operação está limitada à barbearia fictícia, a dois profissionais e aos expedientes cadastrados no banco, servidos pela API local. Cada reserva pode ser consultada, remarcada ou cancelada com um token aleatório de 256 bits. O servidor guarda somente o hash SHA-256 do token; o token é entregue uma vez no fragmento de um link privado e não aparece em logs HTTP. O painel autentica usuários pelo Firebase e permite consultar agenda, editar e cancelar reservas, ajustar expedientes e pesquisar clientes com histórico limitado pelo papel da equipe. Para cada reserva com consentimento, uma fila privada cria a confirmação e agenda o lembrete uma hora antes; cancelamentos, alterações de contato e remarcações atualizam a fila. O worker envia apenas quando `WHATSAPP_NOTIFICATIONS_ENABLED=true` e a instância está conectada. Ele repete somente respostas explícitas de limite temporário, até cinco tentativas, e deixa resultados de entrega incertos para revisão manual. Continue usando dados fictícios até definir retenção e privacidade para produção.
 
 **Lançamento público:** reservas públicas ainda não são aceitas. Antes de publicar uma API, será necessário implementar autenticação, validação de abuso, permissões por barbearia, horários configuráveis e segurança operacional adequada.
 

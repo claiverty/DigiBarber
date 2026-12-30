@@ -539,6 +539,77 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (request.method === "GET" && requestUrl.pathname === "/api/team/customers") {
+    if (isRateLimited(address, "team-customers", 30)) {
+      sendJson(response, 429, { error: "Muitas consultas. Tente novamente em instantes." });
+      return;
+    }
+
+    const search = (requestUrl.searchParams.get("search") ?? "").trim();
+    if (search.length > 80 || /[\u0000-\u001f\u007f]/.test(search)) {
+      sendJson(response, 400, { error: "A busca pode ter até 80 caracteres." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      const result = await pool.query(
+        "select * from public.get_demo_team_customers($1, $2)",
+        [member.email, search],
+      );
+      sendJson(response, 200, {
+        customers: result.rows.map((row) => ({
+          phone: row.customer_phone,
+          name: row.customer_name,
+          appointmentCount: Number(row.appointment_count),
+          lastBookingAt: row.last_booking_at,
+          nextBookingAt: row.next_booking_at,
+        })),
+      });
+    } catch (error) {
+      sendTeamError(response, error, "Não foi possível carregar os clientes.");
+    }
+    return;
+  }
+
+  if (request.method === "GET" && requestUrl.pathname === "/api/team/customers/history") {
+    if (isRateLimited(address, "team-customer-history", 60)) {
+      sendJson(response, 429, { error: "Muitas consultas. Tente novamente em instantes." });
+      return;
+    }
+
+    const phone = (requestUrl.searchParams.get("phone") ?? "").replace(/\D/g, "");
+    if (phone.length < 10 || phone.length > 13) {
+      sendJson(response, 400, { error: "Selecione um cliente válido." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      const result = await pool.query(
+        "select * from public.get_demo_team_customer_history($1, $2)",
+        [member.email, phone],
+      );
+      sendJson(response, 200, {
+        appointments: result.rows.map((row) => ({
+          id: row.booking_id,
+          serviceName: row.service_name,
+          barberName: row.barber_name,
+          startsAt: row.starts_at,
+          endsAt: row.ends_at,
+          status: row.status,
+        })),
+      });
+    } catch (error) {
+      if (error.code === "22023") {
+        sendJson(response, 400, { error: "Selecione um cliente válido." });
+        return;
+      }
+      sendTeamError(response, error, "Não foi possível carregar o histórico do cliente.");
+    }
+    return;
+  }
+
   if (request.method === "POST" && requestUrl.pathname === "/api/team/schedules/replace") {
     if (isRateLimited(address, "team-schedule-update", 20)) {
       sendJson(response, 429, { error: "Muitas alterações em pouco tempo. Tente novamente em instantes." });
