@@ -14,6 +14,7 @@ import TeamBookingEditForm from "@/components/TeamBookingEditForm";
 import TeamBlockForm from "@/components/TeamBlockForm";
 import TeamCustomersPanel from "@/components/TeamCustomersPanel";
 import TeamBookingPolicyPanel from "@/components/TeamBookingPolicyPanel";
+import TeamShopProfilePanel from "@/components/TeamShopProfilePanel";
 import TeamServicesPanel from "@/components/TeamServicesPanel";
 import TeamStaffManagementPanel from "@/components/TeamStaffManagementPanel";
 
@@ -916,6 +917,9 @@ export default function TeamPanel() {
             </section>
           </div>
           {user && <TeamCustomersPanel user={user} />}
+          {user && (session.role === "owner" || session.role === "manager") && (
+            <TeamShopProfilePanel user={user} />
+          )}
           {user && (session.role === "owner" || session.role === "manager") && <TeamServicesPanel user={user} />}
           {user && (session.role === "owner" || session.role === "manager") && (
             <TeamStaffManagementPanel

@@ -847,6 +847,115 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (request.method === "GET" && requestUrl.pathname === "/api/team/shop-profile") {
+    if (isRateLimited(address, "team-shop-profile", 60)) {
+      sendJson(response, 429, { error: "Muitas consultas. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      if (member.role !== "owner" && member.role !== "manager") {
+        sendJson(response, 403, { error: "Somente proprietário e gerência podem editar o perfil público." });
+        return;
+      }
+      const result = await pool.query(
+        "select * from public.get_demo_shop_profile($1)",
+        [member.email],
+      );
+      const row = result.rows[0];
+      if (!row) {
+        sendJson(response, 503, { error: "O perfil da barbearia ainda não está configurado no banco." });
+        return;
+      }
+      sendJson(response, 200, {
+        profile: {
+          name: row.shop_name,
+          city: row.city ?? "",
+          neighborhood: row.neighborhood ?? "",
+          publicAddress: row.public_address,
+          publicPhone: row.public_phone,
+          bookingInstructions: row.booking_instructions,
+        },
+      });
+    } catch (error) {
+      sendTeamError(response, error, "Não foi possível carregar o perfil da barbearia.");
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/team/shop-profile") {
+    if (isRateLimited(address, "team-shop-profile-save", 20)) {
+      sendJson(response, 429, { error: "Muitas alterações em pouco tempo. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      if (member.role !== "owner" && member.role !== "manager") {
+        sendJson(response, 403, { error: "Somente proprietário e gerência podem editar o perfil público." });
+        return;
+      }
+
+      const body = await readJson(request);
+      const fields = [body?.name, body?.city, body?.neighborhood, body?.publicAddress, body?.publicPhone, body?.bookingInstructions];
+      if (fields.some((value) => typeof value !== "string")) {
+        sendJson(response, 400, { error: "Confira os dados públicos da barbearia." });
+        return;
+      }
+      const profile = {
+        name: body.name.trim(),
+        city: body.city.trim(),
+        neighborhood: body.neighborhood.trim(),
+        publicAddress: body.publicAddress.trim(),
+        publicPhone: body.publicPhone.trim(),
+        bookingInstructions: body.bookingInstructions.trim(),
+      };
+      const phoneDigits = profile.publicPhone.replace(/\D/g, "");
+      const phoneProvided = profile.publicPhone.length > 0;
+      if (
+        profile.name.length < 2
+        || profile.name.length > 80
+        || profile.city.length > 80
+        || profile.neighborhood.length > 80
+        || profile.publicAddress.length > 180
+        || profile.publicPhone.length > 24
+        || (phoneProvided && (phoneDigits.length < 10 || phoneDigits.length > 15))
+        || profile.bookingInstructions.length > 280
+      ) {
+        sendJson(response, 400, { error: "Nome, localização, telefone ou instruções fora do limite permitido." });
+        return;
+      }
+
+      const result = await pool.query(
+        "select * from public.save_demo_shop_profile($1, $2, $3, $4, $5, $6, $7)",
+        [member.email, profile.name, profile.city, profile.neighborhood, profile.publicAddress, profile.publicPhone, profile.bookingInstructions],
+      );
+      const row = result.rows[0];
+      if (!row) {
+        sendJson(response, 503, { error: "O perfil público não foi salvo." });
+        return;
+      }
+      sendJson(response, 200, {
+        profile: {
+          name: row.shop_name,
+          city: row.city ?? "",
+          neighborhood: row.neighborhood ?? "",
+          publicAddress: row.public_address,
+          publicPhone: row.public_phone,
+          bookingInstructions: row.booking_instructions,
+        },
+      });
+    } catch (error) {
+      if (error.code === "22023") {
+        sendJson(response, 400, { error: "Confira o nome, endereço, telefone e instruções." });
+        return;
+      }
+      sendTeamError(response, error, "Não foi possível salvar o perfil público.");
+    }
+    return;
+  }
+
   if (request.method === "POST" && requestUrl.pathname === "/api/team/services/save") {
     if (isRateLimited(address, "team-service-save", 20)) {
       sendJson(response, 429, { error: "Muitas alterações em pouco tempo. Tente novamente em instantes." });
@@ -1296,7 +1405,7 @@ const server = createServer(async (request, response) => {
 
     try {
       const shopResult = await pool.query(
-        `select id, city, neighborhood
+        `select id, name, city, neighborhood, public_address, public_phone, booking_instructions
          from public.barbershops
          where slug = $1 and is_active = true
          limit 1`,
@@ -1322,8 +1431,12 @@ const server = createServer(async (request, response) => {
 
       sendJson(response, 200, {
         shop: {
+          name: shop.name,
           city: shop.city,
           neighborhood: shop.neighborhood,
+          publicAddress: shop.public_address,
+          publicPhone: shop.public_phone,
+          bookingInstructions: shop.booking_instructions,
         },
         services: serviceResult.rows,
         barbers: barberResult.rows.map((row) => ({
