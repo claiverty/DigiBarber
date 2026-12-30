@@ -2586,6 +2586,122 @@ button:disabled {
 .team-whatsapp-card {
   margin-bottom: 17px;
 }
+.team-ai-provider-card {
+  margin-bottom: 17px;
+}
+.team-ai-provider-card .team-section-heading {
+  margin-bottom: 12px;
+}
+.team-ai-provider-badge {
+  flex: 0 0 auto;
+  padding: 7px 10px;
+  border: 1px solid var(--linha);
+  border-radius: 20px;
+  color: var(--tinta-2);
+  font: 8px var(--mono);
+  text-transform: uppercase;
+}
+.team-ai-provider-badge.is-configured {
+  border-color: var(--ok-borda);
+  background: var(--ok-suave);
+  color: var(--ok);
+}
+.team-ai-provider-intro {
+  max-width: 620px;
+  margin: 0 0 17px;
+  color: var(--tinta-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.team-ai-provider-form {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 13px;
+}
+.team-ai-provider-form > label {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  color: var(--tinta-2);
+  font-size: 10px;
+  font-weight: 700;
+}
+.team-ai-provider-form input,.team-ai-provider-form select {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 11px;
+  border: 1px solid var(--linha);
+  border-radius: 5px;
+  background: var(--superficie);
+  color: var(--tinta);
+  font: 11px var(--sans);
+}
+.team-ai-provider-form input:focus,.team-ai-provider-form select:focus {
+  outline: 2px solid color-mix(in srgb,var(--tinta) 22%,transparent);
+  outline-offset: 1px;
+}
+.team-ai-provider-form label small {
+  color: var(--tinta-3);
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.team-ai-provider-wide {
+  grid-column: 1 / -1;
+}
+.team-ai-provider-key-actions button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--tinta);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.team-ai-provider-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+}
+.team-ai-provider-test {
+  min-height: 39px;
+  padding: 0 14px;
+  border: 1px solid var(--linha);
+  border-radius: 5px;
+  background: var(--superficie);
+  color: var(--tinta);
+  font: 600 10px var(--sans);
+  cursor: pointer;
+}
+.team-ai-provider-actions button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+.team-ai-provider-result {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--linha);
+  border-radius: 5px;
+  font-size: 10px;
+  line-height: 1.5;
+}
+.team-ai-provider-result.is-success {
+  border-color: var(--ok-borda);
+  background: var(--ok-suave);
+  color: var(--ok);
+}
+.team-ai-provider-result.is-error {
+  border-color: var(--erro-borda);
+  background: var(--erro-suave);
+  color: var(--erro);
+}
+.team-ai-provider-hint {
+  max-width: 740px;
+}
 .team-whatsapp-card .team-section-heading {
   margin-bottom: 12px;
 }
@@ -2979,6 +3095,12 @@ button:disabled {
   }
   .team-dashboard-grid {
     grid-template-columns: 1fr;
+  }
+  .team-ai-provider-form {
+    grid-template-columns: 1fr;
+  }
+  .team-ai-provider-wide {
+    grid-column: auto;
   }
   .team-customers-layout {
     grid-template-columns: minmax(0,1fr);

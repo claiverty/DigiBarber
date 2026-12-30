@@ -18,6 +18,7 @@ import TeamBookingAuditPanel from "@/components/TeamBookingAuditPanel";
 import TeamShopProfilePanel from "@/components/TeamShopProfilePanel";
 import TeamServicesPanel from "@/components/TeamServicesPanel";
 import TeamStaffManagementPanel from "@/components/TeamStaffManagementPanel";
+import TeamAiProviderPanel from "@/components/TeamAiProviderPanel";
 
 type TeamRole = "owner" | "manager" | "barber";
 type TeamSession = { email: string; role: TeamRole; barberId: string | null };
@@ -854,6 +855,8 @@ export default function TeamPanel() {
               </div>
             </section>
           )}
+
+          {session.role === "owner" && user && <TeamAiProviderPanel user={user} />}
 
           <div className={`team-dashboard-grid ${agendaView === "week" ? "is-week-view" : ""}`}>
             {agendaView === "week" ? (

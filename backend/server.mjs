@@ -5,6 +5,13 @@ import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { Pool } from "pg";
 import { connectEvolution, getEvolutionStatus, sendWhatsAppText } from "./evolution.mjs";
+import {
+  aiProviders,
+  decryptProviderKey,
+  encryptProviderKey,
+  testProviderConnection,
+  validatePublicHttpsUrl,
+} from "./ai-provider.mjs";
 
 const host = process.env.HOST ?? "127.0.0.1";
 const port = Number(process.env.PORT ?? 3004);
@@ -451,6 +458,174 @@ const server = createServer(async (request, response) => {
         return;
       }
       sendTeamError(response, error, "Não foi possível preparar a conexão do WhatsApp.");
+    }
+    return;
+  }
+
+  if (request.method === "GET" && requestUrl.pathname === "/api/team/ai-provider") {
+    if (isRateLimited(address, "team-ai-provider-read", 30)) {
+      sendJson(response, 429, { error: "Muitas consultas. Tente novamente em instantes." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      if (member.role !== "owner") {
+        sendJson(response, 403, { error: "Somente o proprietário pode configurar a IA." });
+        return;
+      }
+      const result = await pool.query(
+        "select * from public.get_demo_barbershop_ai_provider_settings($1)",
+        [member.email],
+      );
+      const row = result.rows[0];
+      if (!row) {
+        sendJson(response, 404, { error: "Não encontramos a barbearia desta conta." });
+        return;
+      }
+      sendJson(response, 200, {
+        provider: row.provider,
+        model: row.model,
+        baseUrl: row.base_url,
+        hasApiKey: Boolean(row.encrypted_api_key),
+        updatedAt: row.updated_at,
+      });
+    } catch (error) {
+      sendTeamError(response, error, "Não foi possível carregar a configuração da IA.");
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/team/ai-provider/save") {
+    if (isRateLimited(address, "team-ai-provider-save", 10)) {
+      sendJson(response, 429, { error: "Muitas alterações em pouco tempo. Aguarde um minuto." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      if (member.role !== "owner") {
+        sendJson(response, 403, { error: "Somente o proprietário pode configurar a IA." });
+        return;
+      }
+      const body = await readJson(request);
+      const provider = typeof body?.provider === "string" ? body.provider : "";
+      const model = typeof body?.model === "string" ? body.model.trim() : "";
+      const baseUrl = typeof body?.baseUrl === "string" ? body.baseUrl.trim() : "";
+      const apiKey = typeof body?.apiKey === "string" ? body.apiKey.trim() : "";
+      const clearApiKey = body?.clearApiKey === true;
+      if (
+        !aiProviders[provider]
+        || model.length < 1
+        || model.length > 200
+        || /[\u0000-\u001f\u007f]/.test(model)
+        || apiKey.length > 2_000
+        || (apiKey && apiKey.length < 8)
+        || (provider === "compatible" && !baseUrl)
+        || baseUrl.length > 500
+      ) {
+        sendJson(response, 400, { error: "Confira o provedor, o modelo, o endpoint e a chave informados." });
+        return;
+      }
+
+      let normalizedBaseUrl = null;
+      if (provider === "compatible") {
+        try {
+          const validatedUrl = await validatePublicHttpsUrl(baseUrl);
+          normalizedBaseUrl = validatedUrl.toString().replace(/\/$/, "");
+        } catch (error) {
+          sendJson(response, 400, { error: error.message });
+          return;
+        }
+      }
+
+      const currentResult = await pool.query(
+        "select * from public.get_demo_barbershop_ai_provider_settings($1)",
+        [member.email],
+      );
+      const current = currentResult.rows[0];
+      if (!current) {
+        sendJson(response, 404, { error: "Não encontramos a barbearia desta conta." });
+        return;
+      }
+      let encrypted = null;
+      if (apiKey) encrypted = encryptProviderKey(current.barbershop_id, apiKey);
+      const keepExistingKey = !apiKey
+        && !clearApiKey
+        && current.provider === provider
+        && Boolean(current.encrypted_api_key);
+      const result = await pool.query(
+        "select * from public.save_demo_barbershop_ai_provider_settings($1, $2, $3, $4, $5, $6, $7, $8)",
+        [
+          member.email,
+          provider,
+          model,
+          normalizedBaseUrl,
+          encrypted?.ciphertext ?? null,
+          encrypted?.iv ?? null,
+          encrypted?.tag ?? null,
+          keepExistingKey,
+        ],
+      );
+      const row = result.rows[0];
+      sendJson(response, 200, {
+        provider: row.provider,
+        model: row.model,
+        baseUrl: row.base_url,
+        hasApiKey: row.has_api_key,
+        updatedAt: row.updated_at,
+      });
+    } catch (error) {
+      if (error.code === "ai_encryption_key_missing") {
+        sendJson(response, 503, { error: "A chave de proteção das credenciais não está configurada no backend." });
+        return;
+      }
+      sendTeamError(response, error, "Não foi possível salvar a configuração da IA.");
+    }
+    return;
+  }
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/team/ai-provider/test") {
+    if (isRateLimited(address, "team-ai-provider-test", 5)) {
+      sendJson(response, 429, { error: "Muitos testes de conexão. Aguarde um minuto e tente novamente." });
+      return;
+    }
+
+    try {
+      const member = await verifyTeamIdentity(request);
+      if (member.role !== "owner") {
+        sendJson(response, 403, { error: "Somente o proprietário pode testar a conexão de IA." });
+        return;
+      }
+      const body = await readJson(request);
+      const provider = typeof body?.provider === "string" ? body.provider : "";
+      const model = typeof body?.model === "string" ? body.model.trim() : "";
+      const baseUrl = typeof body?.baseUrl === "string" ? body.baseUrl.trim() : "";
+      let apiKey = typeof body?.apiKey === "string" ? body.apiKey.trim() : "";
+      if (!aiProviders[provider] || model.length < 1 || model.length > 200 || (provider === "compatible" && !baseUrl)) {
+        sendJson(response, 400, { error: "Informe um provedor, modelo e endpoint válidos." });
+        return;
+      }
+      if (!apiKey) {
+        const result = await pool.query(
+          "select * from public.get_demo_barbershop_ai_provider_settings($1)",
+          [member.email],
+        );
+        const current = result.rows[0];
+        if (!current || current.provider !== provider || !current.encrypted_api_key) {
+          sendJson(response, 400, { error: "Digite a chave desta configuração ou salve uma chave para este provedor." });
+          return;
+        }
+        apiKey = decryptProviderKey(current.barbershop_id, current);
+      }
+      const result = await testProviderConnection({ provider, model, baseUrl, apiKey });
+      sendJson(response, 200, result);
+    } catch (error) {
+      if (error.code === "ai_encryption_key_missing") {
+        sendJson(response, 503, { error: "A chave de proteção das credenciais não está configurada no backend." });
+        return;
+      }
+      sendJson(response, 400, { error: error.message || "Não foi possível testar a conexão." });
     }
     return;
   }
