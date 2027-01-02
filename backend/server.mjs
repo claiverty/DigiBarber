@@ -2366,10 +2366,11 @@ export async function handleRequest(request, response) {
 export default async function vercelHandler(request, response) {
   const requestUrl = new URL(request.url ?? "/", "https://backend.invalid");
   const forwardedPath = requestUrl.searchParams.get("__route");
+  const routePath = forwardedPath === "/api/health" ? "/health" : forwardedPath;
 
-  if (forwardedPath?.startsWith("/") && !forwardedPath.startsWith("//")) {
+  if (routePath?.startsWith("/") && !routePath.startsWith("//")) {
     requestUrl.searchParams.delete("__route");
-    request.url = `${forwardedPath}${requestUrl.search}`;
+    request.url = `${routePath}${requestUrl.search}`;
   }
 
   return handleRequest(request, response);
