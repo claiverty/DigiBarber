@@ -2363,6 +2363,10 @@ export async function handleRequest(request, response) {
   sendJson(response, 404, { error: "Rota não encontrada." });
 }
 
+export default async function vercelHandler(request, response) {
+  return handleRequest(request, response);
+}
+
 const server = createServer(handleRequest);
 
 if (isDirectExecution) {
