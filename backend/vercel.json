@@ -1,0 +1,20 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/health",
+      "destination": "/api/backend?__route=/health"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "/api/backend?__route=/api/:path*"
+    }
+  ],
+  "schedules": {
+    "digibarber-worker": {
+      "path": "/api/internal/worker",
+      "schedule": "*/10 * * * *",
+      "requestMethod": "POST"
+    }
+  }
+}

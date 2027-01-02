@@ -5,7 +5,7 @@ const repositoryName = process.env.GITHUB_REPOSITORY?.split("/")[1] ?? "DigiBarb
 const basePath = isGitHubPages ? `/${repositoryName}` : "";
 
 const nextConfig: NextConfig = {
-  output: "export",
+  output: isGitHubPages ? "export" : undefined,
   trailingSlash: true,
   basePath,
   assetPrefix: basePath || undefined,

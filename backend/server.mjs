@@ -1,7 +1,9 @@
 import { createServer } from "node:http";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
+import { getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { Pool } from "pg";
 import { connectEvolution, getEvolutionStatus, sendWhatsAppText } from "./evolution.mjs";
@@ -16,6 +18,10 @@ import {
 
 const host = process.env.HOST ?? "127.0.0.1";
 const port = Number(process.env.PORT ?? 3004);
+const isVercel = process.env.VERCEL === "1";
+const isDirectExecution = process.argv[1]
+  ? fileURLToPath(import.meta.url) === resolve(process.argv[1])
+  : false;
 const allowedOrigins = new Set(
   (process.env.FRONTEND_ORIGINS ?? "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3002,http://127.0.0.1:3002")
     .split(",")
@@ -25,8 +31,12 @@ const allowedOrigins = new Set(
 const demoSlug = "barbearia-exemplo";
 const firebaseProjectId = process.env.FIREBASE_PROJECT_ID?.trim();
 const firebaseApp = firebaseProjectId
-  ? getApps()[0] ?? initializeApp({ credential: applicationDefault(), projectId: firebaseProjectId })
+  ? getApps()[0] ?? initializeApp({ projectId: firebaseProjectId })
   : null;
+const configuredRevocationCheck = process.env.FIREBASE_CHECK_REVOKED_TOKENS?.trim().toLowerCase();
+const checkRevokedFirebaseTokens = configuredRevocationCheck
+  ? configuredRevocationCheck === "true"
+  : !isVercel;
 const rateWindowMs = 60_000;
 const requestWindows = new Map();
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -48,7 +58,7 @@ const pool = new Pool({
     ca: supabaseRootCertificate,
     rejectUnauthorized: true,
   },
-  max: 4,
+  max: isVercel ? 1 : 4,
   connectionTimeoutMillis: 5_000,
   idleTimeoutMillis: 10_000,
   statement_timeout: 3_000,
@@ -193,11 +203,11 @@ let retentionWorkerRunning = false;
 let retentionWorkerTimer = null;
 
 async function processWhatsAppNotificationBatch() {
-  if (!whatsappNotificationsEnabled || notificationWorkerRunning) return;
+  if (!whatsappNotificationsEnabled || notificationWorkerRunning) return 0;
   notificationWorkerRunning = true;
   try {
     const status = await getEvolutionStatus();
-    if (status.state !== "connected") return;
+    if (status.state !== "connected") return 0;
 
     const claimed = await pool.query(
       "select * from public.claim_demo_booking_notifications($1, $2)",
@@ -228,8 +238,10 @@ async function processWhatsAppNotificationBatch() {
         }
       }
     }
+    return claimed.rows.length;
   } catch {
     console.error("WhatsApp notification worker could not process the queue.");
+    return 0;
   } finally {
     notificationWorkerRunning = false;
   }
@@ -244,11 +256,19 @@ async function processExpiredCustomerData() {
     if (deletedBookings > 0) {
       console.log(`Customer data retention removed ${deletedBookings} expired bookings.`);
     }
+    return true;
   } catch {
     console.error("Customer data retention could not complete.");
+    return false;
   } finally {
     retentionWorkerRunning = false;
   }
+}
+
+export async function runScheduledTasks() {
+  const retentionCompleted = await processExpiredCustomerData();
+  const notificationsProcessed = await processWhatsAppNotificationBatch();
+  return { retentionCompleted, notificationsProcessed };
 }
 
 async function verifyTeamIdentity(request) {
@@ -268,7 +288,7 @@ async function verifyTeamIdentity(request) {
 
   let decodedToken;
   try {
-    decodedToken = await getAuth(firebaseApp).verifyIdToken(match[1], true);
+    decodedToken = await getAuth(firebaseApp).verifyIdToken(match[1], checkRevokedFirebaseTokens);
   } catch {
     const error = new Error("team_auth_invalid");
     error.status = 401;
@@ -369,7 +389,7 @@ async function getDemoAiProviderSettings() {
   return result.rows[0] ?? null;
 }
 
-const server = createServer(async (request, response) => {
+export async function handleRequest(request, response) {
   setSecurityHeaders(response);
 
   const origin = request.headers.origin;
@@ -391,6 +411,26 @@ const server = createServer(async (request, response) => {
   }
 
   const requestUrl = new URL(request.url ?? "/", "http://localhost");
+
+  if (request.method === "POST" && requestUrl.pathname === "/api/internal/worker") {
+    const cronSecret = process.env.CRON_SECRET?.trim() ?? "";
+    const suppliedAuthorization = request.headers.authorization;
+    const suppliedAuthorizationBuffer = Buffer.from(
+      typeof suppliedAuthorization === "string" ? suppliedAuthorization : "",
+      "utf8",
+    );
+    const expectedAuthorizationBuffer = Buffer.from(`Bearer ${cronSecret}`, "utf8");
+    if (!cronSecret
+      || suppliedAuthorizationBuffer.length !== expectedAuthorizationBuffer.length
+      || !timingSafeEqual(suppliedAuthorizationBuffer, expectedAuthorizationBuffer)) {
+      sendJson(response, 401, { error: "Não autorizado." });
+      return;
+    }
+
+    const results = await runScheduledTasks();
+    sendJson(response, 200, { status: "ok", ...results });
+    return;
+  }
 
   if (request.method === "GET" && requestUrl.pathname === "/health") {
     try {
@@ -2321,19 +2361,23 @@ const server = createServer(async (request, response) => {
   }
 
   sendJson(response, 404, { error: "Rota não encontrada." });
-});
+}
 
-server.listen(port, host, () => {
-  console.log(`DigiBarber local API listening on ${host}:${port}`);
-  if (whatsappNotificationsEnabled) {
-    void processWhatsAppNotificationBatch();
-    notificationWorkerTimer = setInterval(() => void processWhatsAppNotificationBatch(), 15_000);
-    notificationWorkerTimer.unref();
-  }
-  void processExpiredCustomerData();
-  retentionWorkerTimer = setInterval(() => void processExpiredCustomerData(), 60 * 60 * 1000);
-  retentionWorkerTimer.unref();
-});
+const server = createServer(handleRequest);
+
+if (isDirectExecution) {
+  server.listen(port, host, () => {
+    console.log(`DigiBarber local API listening on ${host}:${port}`);
+    if (whatsappNotificationsEnabled) {
+      void processWhatsAppNotificationBatch();
+      notificationWorkerTimer = setInterval(() => void processWhatsAppNotificationBatch(), 15_000);
+      notificationWorkerTimer.unref();
+    }
+    void processExpiredCustomerData();
+    retentionWorkerTimer = setInterval(() => void processExpiredCustomerData(), 60 * 60 * 1000);
+    retentionWorkerTimer.unref();
+  });
+}
 
 let isShuttingDown = false;
 
@@ -2346,5 +2390,7 @@ async function shutdown() {
   await pool.end();
 }
 
-process.on("SIGINT", () => void shutdown());
-process.on("SIGTERM", () => void shutdown());
+if (isDirectExecution) {
+  process.on("SIGINT", () => void shutdown());
+  process.on("SIGTERM", () => void shutdown());
+}
