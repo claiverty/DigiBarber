@@ -13,7 +13,7 @@
   "schedules": {
     "digibarber-worker": {
       "path": "/api/internal/worker",
-      "schedule": "*/10 * * * *",
+      "schedule": "*/30 * * * *",
       "requestMethod": "POST"
     }
   }
