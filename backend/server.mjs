@@ -2364,6 +2364,14 @@ export async function handleRequest(request, response) {
 }
 
 export default async function vercelHandler(request, response) {
+  const requestUrl = new URL(request.url ?? "/", "https://backend.invalid");
+  const forwardedPath = requestUrl.searchParams.get("__route");
+
+  if (forwardedPath?.startsWith("/") && !forwardedPath.startsWith("//")) {
+    requestUrl.searchParams.delete("__route");
+    request.url = `${forwardedPath}${requestUrl.search}`;
+  }
+
   return handleRequest(request, response);
 }
 
