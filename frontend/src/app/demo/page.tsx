@@ -44,6 +44,7 @@ type CatalogResponse = {
     bookingInstructions: string;
   };
   bookingWindow?: { maximumAdvanceDays?: number };
+  whatsappConsentEnabled?: boolean;
   services: Array<{
     id: string;
     name: string;
@@ -190,7 +191,11 @@ function createManagementToken() {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export default function DemoPage() {
+export default function DemoPage({ shopSlug }: { shopSlug?: string }) {
+  const isPublicShopPage = typeof shopSlug === "string" && shopSlug.length > 0;
+  const publicApiRoot = isPublicShopPage
+    ? `/api/barbershops/${encodeURIComponent(shopSlug)}`
+    : "/api/demo";
   const [services, setServices] = useState(exampleServices);
   const [serviceId, setServiceId] = useState(exampleServices[0].id);
   const [barbers, setBarbers] = useState(exampleBarbers);
@@ -205,6 +210,7 @@ export default function DemoPage() {
   });
   const [catalogStatus, setCatalogStatus] = useState<CatalogStatus>("loading");
   const [maximumAdvanceDays, setMaximumAdvanceDays] = useState(60);
+  const [whatsappConsentEnabled, setWhatsappConsentEnabled] = useState(false);
   const [days, setDays] = useState<DateChoice[]>([]);
   const [selectedDate, setSelectedDate] = useState("");
   const [availableTimes, setAvailableTimes] = useState(exampleTimes);
@@ -229,7 +235,7 @@ export default function DemoPage() {
 
   useEffect(() => {
     if (!catalogApiUrl) {
-      setCatalogStatus("example");
+      setCatalogStatus(isPublicShopPage ? "unavailable" : "example");
       return;
     }
     const apiUrl = catalogApiUrl.replace(/\/$/, "");
@@ -237,7 +243,7 @@ export default function DemoPage() {
 
     async function loadCatalog() {
       try {
-        const response = await fetch(`${apiUrl}/api/demo/catalog`, {
+        const response = await fetch(`${apiUrl}${publicApiRoot}/catalog`, {
           cache: "no-store",
           credentials: "omit",
           mode: "cors",
@@ -250,9 +256,8 @@ export default function DemoPage() {
         if (
           !catalog.shop
           || !Array.isArray(catalog.services)
-          || catalog.services.length === 0
           || !Array.isArray(catalog.barbers)
-          || catalog.barbers.length === 0
+          || (!isPublicShopPage && (catalog.services.length === 0 || catalog.barbers.length === 0))
         ) {
           throw new Error("Catalog response is invalid.");
         }
@@ -287,12 +292,12 @@ export default function DemoPage() {
         setBarberId((current) =>
           catalogBarbers.some((item) => item.id === current)
             ? current
-            : catalogBarbers[0].id,
+            : catalogBarbers[0]?.id ?? "",
         );
         setServiceId((current) =>
           catalogServices.some((item) => item.id === current)
             ? current
-            : catalogServices[0].id,
+            : catalogServices[0]?.id ?? "",
         );
         setShopProfile({
           name: catalog.shop.name || "Barbearia Exemplo",
@@ -303,6 +308,7 @@ export default function DemoPage() {
           bookingInstructions: catalog.shop.bookingInstructions ?? "",
         });
         setMaximumAdvanceDays(horizon);
+        setWhatsappConsentEnabled(catalog.whatsappConsentEnabled === true);
         setDays(nextDays);
         setSelectedDate((current) => current >= today && current <= lastDate
           ? current
@@ -317,12 +323,17 @@ export default function DemoPage() {
     return () => {
       isCurrent = false;
     };
-  }, []);
+  }, [isPublicShopPage, publicApiRoot]);
 
   useEffect(() => {
+    if (isPublicShopPage && catalogStatus === "connected" && (!serviceId || !barberId)) {
+      setAvailableTimes([]);
+      setAvailabilityStatus("ready");
+      return;
+    }
     if (catalogStatus !== "connected" || !catalogApiUrl || !selectedDate) {
-      setAvailableTimes(exampleTimes);
-      setAvailabilityStatus("example");
+      setAvailableTimes(isPublicShopPage ? [] : exampleTimes);
+      setAvailabilityStatus(isPublicShopPage ? "unavailable" : "example");
       return;
     }
 
@@ -335,7 +346,7 @@ export default function DemoPage() {
 
     async function loadAvailability() {
       try {
-        const response = await fetch(`${apiUrl}/api/demo/availability?${query}`, {
+        const response = await fetch(`${apiUrl}${publicApiRoot}/availability?${query}`, {
           cache: "no-store",
           credentials: "omit",
           mode: "cors",
@@ -361,7 +372,7 @@ export default function DemoPage() {
 
     void loadAvailability();
     return () => controller.abort();
-  }, [availabilityRevision, barberId, catalogStatus, selectedDate, serviceId]);
+  }, [availabilityRevision, barberId, catalogStatus, isPublicShopPage, publicApiRoot, selectedDate, serviceId]);
 
   const selectedService = services.find((item) => item.id === serviceId) ?? services[0];
   const availableBarbers = useMemo(
@@ -373,6 +384,11 @@ export default function DemoPage() {
   const minimumBookingDate = getSaoPauloDate(new Date());
   const maximumBookingDate = addCalendarDays(minimumBookingDate, maximumAdvanceDays);
   const isConnectedDemo = catalogStatus === "connected";
+  const shopNeedsSetup = isPublicShopPage && (
+    catalogStatus === "loading"
+    || catalogStatus === "unavailable"
+    || (isConnectedDemo && (services.length === 0 || barbers.length === 0))
+  );
   const selectedTimeIsAvailable = !isConnectedDemo
     || (availabilityStatus === "ready" && time && availableTimes.includes(time));
   const canConfirm = Boolean(
@@ -380,6 +396,8 @@ export default function DemoPage() {
     && selectedDay
     && selectedService
     && selectedBarber
+    && !shopNeedsSetup
+    && (!isPublicShopPage || isConnectedDemo)
     && catalogStatus !== "loading"
     && selectedTimeIsAvailable
     && !isSubmitting,
@@ -416,7 +434,7 @@ export default function DemoPage() {
     setManagementToken(requestManagementToken);
 
     try {
-      const response = await fetch(`${catalogApiUrl.replace(/\/$/, "")}/api/demo/bookings`, {
+      const response = await fetch(`${catalogApiUrl.replace(/\/$/, "")}${publicApiRoot}/bookings`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "omit",
@@ -475,10 +493,17 @@ export default function DemoPage() {
 
   return (
     <main className="demo-page">
-      <header className="demo-header container"><Link href="/" className="demo-back">← Voltar</Link><Brand /><Link href="/demo/conversa/" className="demo-header-note">SIMULAR CONVERSA ↗</Link></header>
-      <div className="demo-disclaimer container"><span>{isConnectedDemo ? "Reservas de teste no Supabase de desenvolvimento · WhatsApp desligado" : "Demonstração sem gravação · nenhuma reserva será salva"}</span><span className={`catalog-status catalog-status-${catalogStatus}`} aria-live="polite">{statusLabel}</span></div>
+      <header className="demo-header container"><Link href="/" className="demo-back">← Voltar</Link><Brand />{!isPublicShopPage && <Link href="/demo/conversa/" className="demo-header-note">SIMULAR CONVERSA ↗</Link>}</header>
+      <div className="demo-disclaimer container"><span>{isPublicShopPage ? "Agendamento online · seus dados ficam com esta barbearia" : isConnectedDemo ? "Reservas de teste no Supabase de desenvolvimento · WhatsApp desligado" : "Demonstração sem gravação · nenhuma reserva será salva"}</span><span className={`catalog-status catalog-status-${catalogStatus}`} aria-live="polite">{statusLabel}</span></div>
       <section className="booking-layout container">
-        <div className="booking-copy"><span className="eyebrow">{shopProfile.name.toUpperCase()}{shopLocation ? ` · ${shopLocation.toUpperCase()}` : ""}</span><h1>Um bom corte<br />começa com<br /><em>um bom horário.</em></h1><p>Escolha o serviço e encontre um horário que encaixe no seu dia. Na versão completa, você também pode marcar pelo WhatsApp.</p><div className="shop-details"><span>⌖ {shopProfile.publicAddress || shopLocation || "Endereço não informado"}</span>{shopProfile.publicPhone && <a href={`tel:${shopProfile.publicPhone}`}>☎ {formattedShopPhone}</a>}<span>◷ Horários por profissional</span></div>{shopProfile.bookingInstructions && <p className="shop-instructions">{shopProfile.bookingInstructions}</p>}</div>
+        <div className="booking-copy"><span className="eyebrow">{shopProfile.name.toUpperCase()}{shopLocation ? ` · ${shopLocation.toUpperCase()}` : ""}</span><h1>Um bom corte<br />começa com<br /><em>um bom horário.</em></h1><p>{isPublicShopPage ? "Escolha o serviço e encontre um horário que encaixe no seu dia." : "Escolha o serviço e encontre um horário que encaixe no seu dia. Na versão completa, você também pode marcar pelo WhatsApp."}</p><div className="shop-details"><span>⌖ {shopProfile.publicAddress || shopLocation || "Endereço não informado"}</span>{shopProfile.publicPhone && <a href={`tel:${shopProfile.publicPhone}`}>☎ {formattedShopPhone}</a>}<span>◷ Horários por profissional</span></div>{shopProfile.bookingInstructions && <p className="shop-instructions">{shopProfile.bookingInstructions}</p>}</div>
+        {shopNeedsSetup ? (
+          <section className="booking-card booking-shop-empty" aria-live="polite">
+            <span className="eyebrow">{catalogStatus === "unavailable" ? "AGENDA INDISPONÍVEL" : catalogStatus === "loading" ? "CARREGANDO" : "AGENDA EM PREPARAÇÃO"}</span>
+            <h2>{catalogStatus === "unavailable" ? "Não conseguimos abrir a agenda." : catalogStatus === "loading" ? "Carregando os horários." : "Estamos organizando os horários."}</h2>
+            <p>{catalogStatus === "unavailable" ? "Confira o link com a barbearia e tente novamente em instantes." : catalogStatus === "loading" ? "Aguarde enquanto buscamos os serviços e profissionais." : "Esta barbearia ainda está cadastrando serviços e profissionais. Volte em breve para marcar seu horário."}</p>
+          </section>
+        ) : (
         <form className="booking-card" onSubmit={confirmDemo}>
           {!confirmed ? <>
             <div className="booking-card-head"><div><span className="eyebrow">AGENDAMENTO ONLINE</span><h2>Escolha seu horário</h2></div><span className="step-count">01 <i>/</i> 04</span></div>
@@ -582,11 +607,11 @@ export default function DemoPage() {
               <legend>4. Seus dados</legend>
               <label>Seu nome<input value={name} onChange={(event) => { setName(event.target.value); setIdempotencyKey(null); setManagementToken(null); }} placeholder="Como podemos te chamar?" maxLength={80} autoComplete="name" required /></label>
               <label>WhatsApp<input value={phone} onChange={(event) => { setPhone(event.target.value); setIdempotencyKey(null); setManagementToken(null); }} placeholder="(61) 99999-9999" inputMode="tel" autoComplete="tel" maxLength={24} required /></label>
-              <label className="consent"><input type="checkbox" checked={whatsappConsent} onChange={(event) => { setWhatsappConsent(event.target.checked); setIdempotencyKey(null); setManagementToken(null); }} /><span>Quero receber confirmação e lembrete desta reserva pelo WhatsApp (opcional).</span></label>
+              {whatsappConsentEnabled && <label className="consent"><input type="checkbox" checked={whatsappConsent} onChange={(event) => { setWhatsappConsent(event.target.checked); setIdempotencyKey(null); setManagementToken(null); }} /><span>Quero receber confirmação e lembrete desta reserva pelo WhatsApp (opcional).</span></label>}
               <details className="booking-data-notice">
                 <summary>Como seus dados são usados</summary>
                 {isConnectedDemo ? <>
-                  <p>Seu nome, telefone e dados do horário ficam no Supabase de desenvolvimento para manter a agenda e permitir que a equipe gerencie a reserva.</p>
+                  <p>{isPublicShopPage ? "Seu nome, telefone e dados do horário ficam no sistema de agendamento desta barbearia para manter a agenda e permitir que a equipe gerencie a reserva." : "Seu nome, telefone e dados do horário ficam no Supabase de desenvolvimento para manter a agenda e permitir que a equipe gerencie a reserva."}</p>
                   <p>Nenhuma mensagem é enviada pelo WhatsApp neste ambiente, mesmo com o aceite. O link privado permite consultar, remarcar ou cancelar a reserva; guarde-o só para você.</p>
                   <p>A equipe autorizada pode consultar os dados no painel, configurar uma limpeza automática ou apagar o histórico do cliente.</p>
                   {shopProfile.publicPhone && <p>Dúvidas ou pedido de remoção: <a href={`tel:${shopProfile.publicPhone}`}>fale com a barbearia</a>.</p>}
@@ -595,11 +620,11 @@ export default function DemoPage() {
             </fieldset>
             {submissionError && <p className="booking-inline-message" role="alert">{submissionError}</p>}
             <button className="button button-dark booking-submit" disabled={!canConfirm} type="submit">{isSubmitting ? "Agendando…" : "Agendar horário"} <span aria-hidden="true">↗</span></button>
-            <p className="booking-privacy">{isConnectedDemo ? "Seu contato será salvo no Supabase de desenvolvimento. O link de gerenciamento dá acesso a esta reserva; nenhuma mensagem será enviada." : "Esta demonstração usa dados de exemplo e não grava suas informações."}</p>
+            <p className="booking-privacy">{isPublicShopPage ? "Seu contato será salvo para esta barbearia. O link privado permite gerenciar sua reserva." : isConnectedDemo ? "Seu contato será salvo no Supabase de desenvolvimento. O link de gerenciamento dá acesso a esta reserva; nenhuma mensagem será enviada." : "Esta demonstração usa dados de exemplo e não grava suas informações."}</p>
           </> : <div className="booking-success">
             <span className="success-check">✓</span>
-            <span className="eyebrow">
-              {booking?.status === "pending" ? "PEDIDO AGUARDANDO CONFIRMAÇÃO" : booking ? "RESERVA DE TESTE CONFIRMADA" : "PRÉVIA DE CONFIRMAÇÃO"}
+              <span className="eyebrow">
+              {booking?.status === "pending" ? "PEDIDO AGUARDANDO CONFIRMAÇÃO" : booking ? isPublicShopPage ? "RESERVA CONFIRMADA" : "RESERVA DE TESTE CONFIRMADA" : "PRÉVIA DE CONFIRMAÇÃO"}
             </span>
             <h2>{booking?.status === "pending" ? `Pedido recebido, ${name.split(" ")[0]}.` : `Fechou, ${name.split(" ")[0]}.`}</h2>
             {booking ? <>
@@ -612,20 +637,21 @@ export default function DemoPage() {
               {shopProfile.publicAddress && <div className="success-detail"><span>ENDEREÇO</span><b>{shopProfile.publicAddress}</b></div>}
               {shopProfile.bookingInstructions && <p className="booking-privacy">{shopProfile.bookingInstructions}</p>}
               <div className="success-detail"><span>REFERÊNCIA</span><b>{booking.id.slice(0, 8).toUpperCase()}</b></div>
-              <div className="success-detail"><span>WHATSAPP</span><b>{booking.whatsappConsent ? "Aceite registrado; envio depende da integração" : "Sem aceite; nenhum envio agendado"}</b></div>
-              <div className="success-detail"><span>GERENCIAR</span><a className="booking-manage-link" href={`/demo/#manage=${booking.managementToken}`}>Abrir link privado ↗</a></div>
+              {whatsappConsentEnabled && <div className="success-detail"><span>WHATSAPP</span><b>{booking.whatsappConsent ? "Aceite registrado; envio depende da integração" : "Sem aceite; nenhum envio agendado"}</b></div>}
+              <div className="success-detail"><span>GERENCIAR</span><a className="booking-manage-link" href={`${isPublicShopPage ? `/barbearia/?slug=${encodeURIComponent(shopSlug)}` : "/demo/"}#manage=${booking.managementToken}`}>Abrir link privado ↗</a></div>
               <p className="booking-privacy">Guarde este link. Quem tiver acesso pode consultar, remarcar ou cancelar a reserva.</p>
             </> : <>
               <p>Na versão conectada, sua reserva de <strong>{selectedService?.name}</strong> com <strong>{selectedBarber?.name}</strong> para <strong>{selectedDay?.title.toLowerCase()} às {time}</strong> seria confirmada por WhatsApp.</p>
               <div className="success-detail"><span>WHATSAPP</span><b>{phone}</b></div>
               <div className="success-detail"><span>LEMBRETE</span><b>1 hora antes do horário</b></div>
             </>}
-            <button type="button" className="text-link" onClick={resetDemo}>Fazer outra demonstração ↺</button>
+            <button type="button" className="text-link" onClick={resetDemo}>{isPublicShopPage ? "Marcar outro horário ↺" : "Fazer outra demonstração ↺"}</button>
           </div>}
         </form>
+        )}
       </section>
-      {catalogApiUrl && <BookingManager apiUrl={catalogApiUrl} />}
-      <footer className="demo-footer container"><span>Prévia DigiBarber</span><span>{isConnectedDemo ? "Horários e reservas de teste usam o Supabase · WhatsApp ainda não envia mensagens." : "Serviços de exemplo · nenhuma reserva foi gravada."}</span><Link href="/">Conhecer o DigiBarber ↗</Link></footer>
+      {catalogApiUrl && <BookingManager apiUrl={catalogApiUrl} shopSlug={isPublicShopPage ? shopSlug : undefined} allowWhatsappConsent={whatsappConsentEnabled} />}
+      <footer className="demo-footer container"><span>{isPublicShopPage ? shopProfile.name : "Prévia DigiBarber"}</span><span>{isPublicShopPage ? "Agendamentos online da barbearia." : isConnectedDemo ? "Horários e reservas de teste usam o Supabase · WhatsApp ainda não envia mensagens." : "Serviços de exemplo · nenhuma reserva foi gravada."}</span><Link href="/">Conhecer o DigiBarber ↗</Link></footer>
     </main>
   );
 }

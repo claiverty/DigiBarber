@@ -1,9 +1,10 @@
 "use client";
 
+import { getActiveBarbershopHeaders } from "@/lib/team-api";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { User } from "firebase/auth";
 
-type TeamSession = { email: string; role: "owner" | "manager" | "barber"; barberId: string | null };
+type TeamSession = { email: string; role: "owner" | "manager" | "barber"; barberId: string | null; isDemo: boolean };
 type CatalogService = { id: string; name: string; duration_minutes: number; price_cents: number };
 type CatalogBarber = { id: string; name: string; serviceIds: string[] };
 type CatalogPayload = { services: CatalogService[]; barbers: CatalogBarber[] };
@@ -58,6 +59,7 @@ async function requestTeam<T>(user: User, path: string, init?: RequestInit): Pro
     headers: {
       Accept: "application/json",
       Authorization: `Bearer ${token}`,
+      ...getActiveBarbershopHeaders(),
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
       ...init?.headers,
     },
@@ -295,17 +297,17 @@ export default function TeamBookingForm({
             Telefone
             <input type="tel" autoComplete="tel" inputMode="tel" maxLength={20} value={customerPhone} onChange={(event) => updateBookingField(() => setCustomerPhone(event.target.value))} placeholder="(61) 99999-9999" required />
           </label>
-          <label className="team-create-booking-consent">
+          {session.isDemo && <label className="team-create-booking-consent">
             <input type="checkbox" checked={whatsappConsent} onChange={(event) => updateBookingField(() => setWhatsappConsent(event.target.checked))} />
             O cliente autorizou confirmações e lembretes da reserva pelo WhatsApp (opcional).
-          </label>
+          </label>}
           {availabilityError && <p className="team-message team-message-error" role="alert">{availabilityError}</p>}
           {error && <p className="team-message team-message-error" role="alert">{error}</p>}
           <button className="button button-dark team-create-booking-submit" type="submit" disabled={submitting || catalogBusy || availabilityBusy || !time}>
             {submitting ? "Salvando horário…" : selectedService ? `Criar reserva · ${selectedService.name}` : "Criar reserva"}
             <span aria-hidden="true">↗</span>
           </button>
-          <p className="team-create-booking-note">O backend confere a disponibilidade na hora de salvar e recusa conflitos. A escolha sobre mensagens pelo WhatsApp fica registrada; só quem autorizou entra na fila de envio.</p>
+          <p className="team-create-booking-note">O backend confere a disponibilidade na hora de salvar e recusa conflitos.{session.isDemo ? " A escolha sobre mensagens pelo WhatsApp fica registrada; só quem autorizou entra na fila de envio." : " A integração de WhatsApp desta barbearia será configurada separadamente."}</p>
         </form>
       )}
 

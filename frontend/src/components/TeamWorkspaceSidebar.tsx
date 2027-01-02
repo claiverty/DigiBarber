@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import Link from "next/link";
 import Brand from "@/components/Brand";
 import { LogoutIcon, ProfileMenu } from "@/components/ui/profile-menu-clean";
 
@@ -33,7 +34,7 @@ export const teamPanelCopy: Record<TeamPanelSection, { group: string; label: str
   atividade: { group: "ACOMPANHAMENTO", label: "Atividade" },
 };
 
-export function getTeamNavigationGroups(role: TeamRole): TeamNavigationGroup[] {
+export function getTeamNavigationGroups(role: TeamRole, isDemoShop = true): TeamNavigationGroup[] {
   const groups: TeamNavigationGroup[] = [
     {
       label: role === "barber" ? "Minha rotina" : "Operação",
@@ -58,7 +59,7 @@ export function getTeamNavigationGroups(role: TeamRole): TeamNavigationGroup[] {
       label: "Configuração",
       items: [
         { id: "reservas", label: "Reservas", icon: "reservas" },
-        ...(role === "owner" ? [{ id: "whatsapp" as const, label: "WhatsApp", icon: "whatsapp" }] : []),
+        ...(role === "owner" && isDemoShop ? [{ id: "whatsapp" as const, label: "WhatsApp", icon: "whatsapp" }] : []),
         ...(role === "owner" ? [{ id: "ia" as const, label: "Provedor de IA", icon: "ia" }] : []),
       ],
     });
@@ -113,24 +114,32 @@ function NavigationIcon({ name }: { name: string }) {
 export default function TeamWorkspaceSidebar({
   activeSection,
   role,
+  shops,
+  selectedShopSlug,
+  isDemoShop,
   name,
   email,
   collapsed,
   onToggleCollapsed,
   onNavigate,
+  onShopChange,
   onSignOut,
 }: {
   activeSection: TeamPanelSection;
   role: TeamRole;
+  shops: Array<{ slug: string; name: string }>;
+  selectedShopSlug: string;
+  isDemoShop: boolean;
   name: string;
   email: string;
   collapsed: boolean;
   onToggleCollapsed: () => void;
   onNavigate: (section: TeamPanelSection) => void;
+  onShopChange: (slug: string) => void;
   onSignOut: () => void;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const groups = getTeamNavigationGroups(role);
+  const groups = getTeamNavigationGroups(role, isDemoShop);
   const activeItem = groups.flatMap((group) => group.items).find((item) => item.id === activeSection);
   const roleLabel = role === "owner" ? "Proprietário" : role === "manager" ? "Gerência" : "Profissional";
   const compact = collapsed && !mobileOpen;
@@ -189,6 +198,24 @@ export default function TeamWorkspaceSidebar({
           >
             <span aria-hidden="true">×</span>
           </button>
+        </div>
+
+        <div className="team-sidebar-shop-switcher">
+          <label htmlFor="team-active-shop">
+            <span>BARBEARIA</span>
+            <select
+              id="team-active-shop"
+              value={selectedShopSlug}
+              onChange={(event) => onShopChange(event.target.value)}
+              aria-label="Selecionar barbearia"
+            >
+              {shops.map((shop) => <option value={shop.slug} key={shop.slug}>{shop.name}</option>)}
+              <option value="__new__">+ Nova barbearia</option>
+            </select>
+          </label>
+          <Link className="team-sidebar-public-link" href={`/barbearia/?slug=${encodeURIComponent(selectedShopSlug)}`} target="_blank" rel="noreferrer">
+            Link de agendamento <span aria-hidden="true">↗</span>
+          </Link>
         </div>
 
         <nav className="team-sidebar-navigation" aria-label="Seções">

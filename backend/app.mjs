@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, timingSafeEqual } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
@@ -39,7 +40,9 @@ const checkRevokedFirebaseTokens = configuredRevocationCheck
   : !isVercel;
 const rateWindowMs = 60_000;
 const requestWindows = new Map();
+const barbershopScope = new AsyncLocalStorage();
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const barbershopSlugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const managementTokenPattern = /^[0-9a-f]{64}$/;
 const whatsappNotificationsEnabled = process.env.WHATSAPP_NOTIFICATIONS_ENABLED?.trim().toLowerCase() === "true";
 const evolutionWebhookSecret = process.env.EVOLUTION_WEBHOOK_SECRET?.trim() ?? "";
@@ -68,6 +71,35 @@ const pool = new Pool({
 pool.on("error", () => {
   console.error("The database pool reported an idle connection error.");
 });
+
+function queryDatabase(...args) {
+  const client = barbershopScope.getStore()?.client;
+  return client ? client.query(...args) : pool.query(...args);
+}
+
+function getCurrentBarbershopSlug() {
+  return barbershopScope.getStore()?.slug ?? demoSlug;
+}
+
+async function withBarbershopScope(slug, callback) {
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await client.query("select pg_catalog.set_config('digibarber.barbershop_slug', $1, true)", [slug]);
+    const result = await barbershopScope.run({ client, slug }, callback);
+    await client.query("commit");
+    return result;
+  } catch (error) {
+    try {
+      await client.query("rollback");
+    } catch {
+      // The connection may already have been terminated by the database.
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 
 function setSecurityHeaders(response) {
   response.setHeader("X-Content-Type-Options", "nosniff");
@@ -209,7 +241,7 @@ async function processWhatsAppNotificationBatch() {
     const status = await getEvolutionStatus();
     if (status.state !== "connected") return 0;
 
-    const claimed = await pool.query(
+    const claimed = await queryDatabase(
       "select * from public.claim_demo_booking_notifications($1, $2)",
       [5, 120],
     );
@@ -222,14 +254,14 @@ async function processWhatsAppNotificationBatch() {
         const providerMessageId = isValidProviderMessageId(providerResponse?.key?.id)
           ? providerResponse.key.id
           : null;
-        await pool.query(
+        await queryDatabase(
           "select public.complete_demo_booking_notification_with_provider($1::uuid, $2::text)",
           [notification.notification_id, providerMessageId],
         );
       } catch (error) {
         const failure = getNotificationFailure(error);
         try {
-          await pool.query(
+          await queryDatabase(
             "select public.fail_demo_booking_notification($1::uuid, $2, $3)",
             [notification.notification_id, failure.code, failure.retryable],
           );
@@ -251,8 +283,16 @@ async function processExpiredCustomerData() {
   if (retentionWorkerRunning) return;
   retentionWorkerRunning = true;
   try {
-    const result = await pool.query("select public.purge_expired_demo_customer_data() as deleted_bookings");
-    const deletedBookings = Number(result.rows[0]?.deleted_bookings ?? 0);
+    const shops = await queryDatabase(
+      "select slug from public.barbershops where is_active = true order by slug",
+    );
+    let deletedBookings = 0;
+    for (const shop of shops.rows) {
+      const result = await withBarbershopScope(shop.slug, () =>
+        queryDatabase("select public.purge_expired_demo_customer_data() as deleted_bookings"),
+      );
+      deletedBookings += Number(result.rows[0]?.deleted_bookings ?? 0);
+    }
     if (deletedBookings > 0) {
       console.log(`Customer data retention removed ${deletedBookings} expired bookings.`);
     }
@@ -271,7 +311,7 @@ export async function runScheduledTasks() {
   return { retentionCompleted, notificationsProcessed };
 }
 
-async function verifyTeamIdentity(request) {
+async function verifyFirebaseIdentity(request) {
   if (!firebaseApp) {
     const error = new Error("team_auth_not_configured");
     error.status = 503;
@@ -302,21 +342,27 @@ async function verifyTeamIdentity(request) {
     throw error;
   }
 
-  const member = await pool.query(
+  return { email };
+}
+
+async function verifyTeamIdentity(request) {
+  const identity = await verifyFirebaseIdentity(request);
+
+  const member = await queryDatabase(
     "select role, barber_id from public.get_demo_team_member($1)",
-    [email],
+    [identity.email],
   );
 
-  if (member.rows[0]) return { email, ...member.rows[0] };
+  if (member.rows[0]) return { ...identity, ...member.rows[0] };
 
   const bootstrapEmail = process.env.TEAM_OWNER_EMAIL?.trim().toLowerCase();
-  if (bootstrapEmail && email === bootstrapEmail) {
-    await pool.query("select public.claim_demo_team_owner($1)", [email]);
-    const claimedMember = await pool.query(
+  if (bootstrapEmail && identity.email === bootstrapEmail && getCurrentBarbershopSlug() === demoSlug) {
+    await queryDatabase("select public.claim_demo_team_owner($1)", [identity.email]);
+    const claimedMember = await queryDatabase(
       "select role, barber_id from public.get_demo_team_member($1)",
-      [email],
+      [identity.email],
     );
-    if (claimedMember.rows[0]) return { email, ...claimedMember.rows[0] };
+    if (claimedMember.rows[0]) return { ...identity, ...claimedMember.rows[0] };
   }
 
   const error = new Error("team_access_denied");
@@ -380,11 +426,8 @@ async function readJson(request, maxBytes = 4_096) {
 }
 
 async function getDemoAiProviderSettings() {
-  const ownerEmail = process.env.TEAM_OWNER_EMAIL?.trim().toLowerCase();
-  if (!ownerEmail) return null;
-  const result = await pool.query(
-    "select * from public.get_demo_barbershop_ai_provider_settings($1)",
-    [ownerEmail],
+  const result = await queryDatabase(
+    "select * from public.get_public_barbershop_ai_provider_settings()",
   );
   return result.rows[0] ?? null;
 }
@@ -401,7 +444,7 @@ export async function handleRequest(request, response) {
     response.setHeader("Access-Control-Allow-Origin", origin);
     response.setHeader("Vary", "Origin");
     response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    response.setHeader("Access-Control-Allow-Headers", "Accept, Authorization, Content-Type");
+    response.setHeader("Access-Control-Allow-Headers", "Accept, Authorization, Content-Type, X-Barbershop-Slug");
   }
 
   if (request.method === "OPTIONS") {
@@ -434,7 +477,7 @@ export async function handleRequest(request, response) {
 
   if (request.method === "GET" && requestUrl.pathname === "/health") {
     try {
-      await pool.query("select 1");
+      await queryDatabase("select 1");
       sendJson(response, 200, { status: "ok" });
     } catch {
       sendJson(response, 503, { status: "unavailable" });
@@ -442,7 +485,105 @@ export async function handleRequest(request, response) {
     return;
   }
 
+  const publicShopRoute = /^\/api\/barbershops\/([a-z0-9]+(?:-[a-z0-9]+)*)(\/.*)$/.exec(requestUrl.pathname);
+  let tenantSlug = publicShopRoute?.[1] ?? request.headers["x-barbershop-slug"] ?? demoSlug;
+  if (typeof tenantSlug !== "string" || tenantSlug.length < 3 || tenantSlug.length > 48 || !barbershopSlugPattern.test(tenantSlug)) {
+    sendJson(response, 400, { error: "Endereço da barbearia inválido." });
+    return;
+  }
+
+  if (publicShopRoute) {
+    const publicRouteTargets = new Map([
+      ["/catalog", "/api/demo/catalog"],
+      ["/availability", "/api/demo/availability"],
+      ["/ai/status", "/api/demo/ai/status"],
+      ["/ai/respond", "/api/demo/ai/respond"],
+      ["/bookings", "/api/demo/bookings"],
+      ["/bookings/lookup", "/api/demo/bookings/lookup"],
+      ["/bookings/whatsapp-consent", "/api/demo/bookings/whatsapp-consent"],
+      ["/bookings/cancel", "/api/demo/bookings/cancel"],
+      ["/bookings/reschedule", "/api/demo/bookings/reschedule"],
+    ]);
+    const target = publicRouteTargets.get(publicShopRoute[2]);
+    if (!target) {
+      sendJson(response, 404, { error: "Rota da barbearia não encontrada." });
+      return;
+    }
+    requestUrl.pathname = target;
+    request.url = `${target}${requestUrl.search}`;
+  }
+
   const address = request.socket.remoteAddress ?? "unknown";
+
+  try {
+    return await withBarbershopScope(tenantSlug, async () => {
+      if (request.method === "GET" && requestUrl.pathname === "/api/team/shops") {
+        if (isRateLimited(address, "team-shops-list", 30)) {
+          sendJson(response, 429, { error: "Muitas consultas. Tente novamente em instantes." });
+          return;
+        }
+        try {
+          const identity = await verifyFirebaseIdentity(request);
+          const bootstrapEmail = process.env.TEAM_OWNER_EMAIL?.trim().toLowerCase();
+          if (bootstrapEmail && identity.email === bootstrapEmail) {
+            await queryDatabase("select pg_catalog.set_config('digibarber.barbershop_slug', $1, true)", [demoSlug]);
+            await queryDatabase("select public.claim_demo_team_owner($1)", [identity.email]);
+          }
+          const result = await queryDatabase("select * from public.get_team_barbershops($1)", [identity.email]);
+          sendJson(response, 200, {
+            shops: result.rows.map((row) => ({
+              slug: row.shop_slug,
+              name: row.shop_name,
+              role: row.role,
+              barberId: row.barber_id,
+              isDemo: row.is_demo,
+            })),
+          });
+        } catch (error) {
+          sendTeamError(response, error, "Não foi possível carregar suas barbearias.");
+        }
+        return;
+      }
+
+      if (request.method === "POST" && requestUrl.pathname === "/api/team/shops") {
+        if (isRateLimited(address, "team-shop-create", 6)) {
+          sendJson(response, 429, { error: "Muitas tentativas de criação. Aguarde um minuto e tente novamente." });
+          return;
+        }
+        try {
+          const identity = await verifyFirebaseIdentity(request);
+          const body = await readJson(request);
+          const name = typeof body?.name === "string" ? body.name.trim() : "";
+          const city = typeof body?.city === "string" ? body.city.trim() : "";
+          const slug = typeof body?.slug === "string" ? body.slug.trim().toLowerCase() : "";
+          const reservedSlugs = new Set(["admin", "api", "app", "barbearia", "demo", "equipe", "login", "www"]);
+          if (name.length < 2 || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name)
+            || city.length > 80 || /[\u0000-\u001f\u007f]/.test(city)
+            || slug.length < 3 || slug.length > 48 || !barbershopSlugPattern.test(slug) || reservedSlugs.has(slug)) {
+            sendJson(response, 400, { error: "Confira o nome, a cidade e o endereço público da barbearia." });
+            return;
+          }
+          const result = await queryDatabase(
+            "select * from public.create_barbershop_for_owner($1, $2, $3, $4)",
+            [identity.email, name, city || null, slug],
+          );
+          const row = result.rows[0];
+          sendJson(response, 201, {
+            shop: { slug: row.shop_slug, name: row.shop_name, role: "owner", barberId: null, isDemo: false },
+          });
+        } catch (error) {
+          if (error.code === "23505" || error.code === "P0001" && error.message === "barbershop_slug_taken") {
+            sendJson(response, 409, { error: "Esse endereço já está em uso. Escolha outro." });
+            return;
+          }
+          if (error.code === "22023") {
+            sendJson(response, 400, { error: "Confira os dados da barbearia." });
+            return;
+          }
+          sendTeamError(response, error, "Não foi possível criar a barbearia.");
+        }
+        return;
+      }
 
   if (request.method === "GET" && requestUrl.pathname === "/api/team/session") {
     if (isRateLimited(address, "team-session", 30)) {
@@ -456,6 +597,8 @@ export async function handleRequest(request, response) {
         email: member.email,
         role: member.role,
         barberId: member.barber_id,
+        shopSlug: getCurrentBarbershopSlug(),
+        isDemo: getCurrentBarbershopSlug() === demoSlug,
       });
     } catch (error) {
       sendTeamError(response, error, "Não foi possível validar seu acesso.");
@@ -475,6 +618,10 @@ export async function handleRequest(request, response) {
         sendJson(response, 403, { error: "Somente o proprietário pode configurar o WhatsApp." });
         return;
       }
+      if (getCurrentBarbershopSlug() !== demoSlug) {
+        sendJson(response, 409, { error: "Esta barbearia ainda precisa configurar uma instância Evolution própria." });
+        return;
+      }
       sendJson(response, 200, await getEvolutionStatus());
     } catch (error) {
       sendTeamError(response, error, "Não foi possível consultar o WhatsApp.");
@@ -492,6 +639,10 @@ export async function handleRequest(request, response) {
       const member = await verifyTeamIdentity(request);
       if (member.role !== "owner") {
         sendJson(response, 403, { error: "Somente o proprietário pode conectar o WhatsApp." });
+        return;
+      }
+      if (getCurrentBarbershopSlug() !== demoSlug) {
+        sendJson(response, 409, { error: "Esta barbearia ainda precisa configurar uma instância Evolution própria." });
         return;
       }
       sendJson(response, 200, await connectEvolution());
@@ -525,7 +676,7 @@ export async function handleRequest(request, response) {
         sendJson(response, 403, { error: "Somente o proprietário pode configurar a IA." });
         return;
       }
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select * from public.get_demo_barbershop_ai_provider_settings($1)",
         [member.email],
       );
@@ -590,7 +741,7 @@ export async function handleRequest(request, response) {
         }
       }
 
-      const currentResult = await pool.query(
+      const currentResult = await queryDatabase(
         "select * from public.get_demo_barbershop_ai_provider_settings($1)",
         [member.email],
       );
@@ -605,7 +756,7 @@ export async function handleRequest(request, response) {
         && !clearApiKey
         && current.provider === provider
         && Boolean(current.encrypted_api_key);
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select * from public.save_demo_barbershop_ai_provider_settings($1, $2, $3, $4, $5, $6, $7, $8)",
         [
           member.email,
@@ -658,7 +809,7 @@ export async function handleRequest(request, response) {
         return;
       }
       if (!apiKey) {
-        const result = await pool.query(
+        const result = await queryDatabase(
           "select * from public.get_demo_barbershop_ai_provider_settings($1)",
           [member.email],
         );
@@ -693,7 +844,11 @@ export async function handleRequest(request, response) {
         sendJson(response, 403, { error: "Somente o proprietário pode consultar falhas de envio." });
         return;
       }
-      const result = await pool.query(
+      if (getCurrentBarbershopSlug() !== demoSlug) {
+        sendJson(response, 200, { enabled: false, failures: [] });
+        return;
+      }
+      const result = await queryDatabase(
         "select * from public.get_demo_booking_notification_failures($1)",
         [member.email],
       );
@@ -729,6 +884,10 @@ export async function handleRequest(request, response) {
         sendJson(response, 403, { error: "Somente o proprietário pode consultar a prévia das mensagens." });
         return;
       }
+      if (getCurrentBarbershopSlug() !== demoSlug) {
+        sendJson(response, 409, { error: "Esta barbearia ainda precisa configurar uma instância Evolution própria." });
+        return;
+      }
       const type = requestUrl.searchParams.get("type");
       if (type !== "confirmation" && type !== "reminder") {
         sendJson(response, 400, { error: "Tipo de mensagem inválido." });
@@ -762,6 +921,10 @@ export async function handleRequest(request, response) {
         sendJson(response, 403, { error: "Somente o proprietário pode reenviar mensagens." });
         return;
       }
+      if (getCurrentBarbershopSlug() !== demoSlug) {
+        sendJson(response, 409, { error: "Esta barbearia ainda precisa configurar uma instância Evolution própria." });
+        return;
+      }
       if (!whatsappNotificationsEnabled) {
         sendJson(response, 409, { error: "Os envios automáticos estão pausados." });
         return;
@@ -771,7 +934,7 @@ export async function handleRequest(request, response) {
         sendJson(response, 400, { error: "Falha de envio inválida." });
         return;
       }
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select public.retry_demo_booking_notification($1, $2::uuid) as retried",
         [member.email, body.notificationId],
       );
@@ -801,9 +964,9 @@ export async function handleRequest(request, response) {
     try {
       const member = await verifyTeamIdentity(request);
       const [appointmentsResult, staffResult, blocksResult] = await Promise.all([
-        pool.query("select * from public.get_demo_team_schedule($1, $2::date)", [member.email, scheduleDate]),
-        pool.query("select * from public.get_demo_team_staff($1)", [member.email]),
-        pool.query("select * from public.get_demo_team_blocks($1, $2::date)", [member.email, scheduleDate]),
+        queryDatabase("select * from public.get_demo_team_schedule($1, $2::date)", [member.email, scheduleDate]),
+        queryDatabase("select * from public.get_demo_team_staff($1)", [member.email]),
+        queryDatabase("select * from public.get_demo_team_blocks($1, $2::date)", [member.email, scheduleDate]),
       ]);
       const staffById = new Map();
       for (const row of staffResult.rows) {
@@ -863,7 +1026,7 @@ export async function handleRequest(request, response) {
         sendJson(response, 403, { error: "O histórico de alterações é restrito à gerência." });
         return;
       }
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select * from public.get_demo_team_booking_audit($1)",
         [member.email],
       );
@@ -898,7 +1061,7 @@ export async function handleRequest(request, response) {
 
     try {
       const member = await verifyTeamIdentity(request);
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select * from public.get_demo_team_customers($1, $2)",
         [member.email, search],
       );
@@ -931,7 +1094,7 @@ export async function handleRequest(request, response) {
 
     try {
       const member = await verifyTeamIdentity(request);
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select * from public.get_demo_team_customer_history($1, $2)",
         [member.email, phone],
       );
@@ -974,7 +1137,7 @@ export async function handleRequest(request, response) {
         return;
       }
 
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select public.delete_demo_team_customer_data($1, $2) as deleted_bookings",
         [member.email, phone],
       );
@@ -1002,7 +1165,7 @@ export async function handleRequest(request, response) {
 
     try {
       const member = await verifyTeamIdentity(request);
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select * from public.get_demo_team_service_catalog($1)",
         [member.email],
       );
@@ -1035,7 +1198,7 @@ export async function handleRequest(request, response) {
         sendJson(response, 403, { error: "Somente proprietário e gerência podem editar a equipe." });
         return;
       }
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select * from public.get_demo_team_staff_management($1)",
         [member.email],
       );
@@ -1093,7 +1256,7 @@ export async function handleRequest(request, response) {
         return;
       }
 
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select * from public.save_demo_team_staff($1, $2::uuid, $3, $4, $5, $6::uuid[])",
         [member.email, barberId, name, loginEmail || null, body.isActive, serviceIds],
       );
@@ -1146,7 +1309,7 @@ export async function handleRequest(request, response) {
         sendJson(response, 403, { error: "Somente proprietário e gerência podem editar as regras da agenda." });
         return;
       }
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select * from public.get_demo_booking_policy($1)",
         [member.email],
       );
@@ -1215,7 +1378,7 @@ export async function handleRequest(request, response) {
         return;
       }
 
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select * from public.save_demo_booking_policy($1, $2, $3::smallint, $4, $5, $6::smallint, $7::boolean)",
         [member.email, minimumNoticeMinutes, maximumAdvanceDays, cancellationCutoffMinutes, rescheduleCutoffMinutes, customerDataRetentionDays, requireManualConfirmation],
       );
@@ -1256,7 +1419,7 @@ export async function handleRequest(request, response) {
         sendJson(response, 403, { error: "Somente proprietário e gerência podem editar o perfil público." });
         return;
       }
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select * from public.get_demo_shop_profile($1)",
         [member.email],
       );
@@ -1324,7 +1487,7 @@ export async function handleRequest(request, response) {
         return;
       }
 
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select * from public.save_demo_shop_profile($1, $2, $3, $4, $5, $6, $7)",
         [member.email, profile.name, profile.city, profile.neighborhood, profile.publicAddress, profile.publicPhone, profile.bookingInstructions],
       );
@@ -1386,7 +1549,7 @@ export async function handleRequest(request, response) {
         return;
       }
 
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select * from public.save_demo_team_service_catalog($1, $2::uuid, $3, $4, $5, $6, $7)",
         [member.email, serviceId, name, description, durationMinutes, priceCents, body.isActive],
       );
@@ -1450,7 +1613,7 @@ export async function handleRequest(request, response) {
         return;
       }
 
-      await pool.query(
+      await queryDatabase(
         "select public.replace_demo_barber_working_hours($1, $2::uuid, $3::jsonb)",
         [member.email, body.barberId, JSON.stringify(body.shifts)],
       );
@@ -1483,7 +1646,7 @@ export async function handleRequest(request, response) {
         return;
       }
 
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select public.cancel_demo_team_booking_with_pending($1, $2::uuid) as cancelled",
         [member.email, body.bookingId],
       );
@@ -1516,7 +1679,7 @@ export async function handleRequest(request, response) {
         return;
       }
 
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select public.confirm_demo_team_booking($1, $2::uuid) as confirmed",
         [member.email, body.bookingId],
       );
@@ -1546,7 +1709,7 @@ export async function handleRequest(request, response) {
 
     try {
       const member = await verifyTeamIdentity(request);
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select slot from public.get_demo_team_booking_slots($1, $2::uuid, $3::date)",
         [member.email, bookingId, bookingDate],
       );
@@ -1593,7 +1756,7 @@ export async function handleRequest(request, response) {
         return;
       }
 
-      const result = await pool.query(
+      const result = await queryDatabase(
         `select booking_id, starts_at, ends_at
          from public.update_demo_team_booking($1, $2::uuid, $3::date, $4::time, $5, $6)`,
         [member.email, bookingId, bookingDate, startTime, customerName, customerPhone],
@@ -1655,7 +1818,7 @@ export async function handleRequest(request, response) {
       const startTime = body?.time;
       const customerName = typeof body?.name === "string" ? body.name.trim() : "";
       const customerPhone = typeof body?.phone === "string" ? body.phone.replace(/\D/g, "") : "";
-      const whatsappConsent = body?.whatsappConsent;
+      const whatsappConsent = getCurrentBarbershopSlug() === demoSlug && body?.whatsappConsent === true;
 
       if (
         !uuidPattern.test(serviceId ?? "")
@@ -1667,7 +1830,7 @@ export async function handleRequest(request, response) {
         || /[\u0000-\u001f\u007f]/.test(customerName)
         || customerPhone.length < 10
         || customerPhone.length > 13
-        || typeof whatsappConsent !== "boolean"
+        || typeof body?.whatsappConsent !== "boolean"
         || !uuidPattern.test(body?.idempotencyKey ?? "")
         || !managementTokenPattern.test(body?.managementToken ?? "")
       ) {
@@ -1680,7 +1843,7 @@ export async function handleRequest(request, response) {
         return;
       }
 
-      const result = await pool.query(
+      const result = await queryDatabase(
         `select booking_id, service_id, service_name, barber_id, barber_name, starts_at, ends_at
          from public.create_demo_team_booking_with_consent(
            $1::text, $2::uuid, $3::uuid, $4::date, $5::time, $6::text, $7::text,
@@ -1778,11 +1941,11 @@ export async function handleRequest(request, response) {
       }
 
       const result = reason === "shop_closure"
-        ? await pool.query(
+        ? await queryDatabase(
           "select public.create_demo_shop_closure($1, $2::timestamptz, $3::timestamptz, $4) as block_id",
           [member.email, startsAt, endsAt, note],
         )
-        : await pool.query(
+        : await queryDatabase(
           "select public.create_demo_team_block($1, $2::uuid, $3::timestamptz, $4::timestamptz, $5, $6) as block_id",
           [member.email, barberId, startsAt, endsAt, reason, note],
         );
@@ -1827,7 +1990,7 @@ export async function handleRequest(request, response) {
         sendJson(response, 400, { error: "Bloqueio inválido." });
         return;
       }
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select public.delete_demo_team_block($1, $2::uuid) as deleted",
         [member.email, body.blockId],
       );
@@ -1933,12 +2096,12 @@ export async function handleRequest(request, response) {
     }
 
     try {
-      const shopResult = await pool.query(
+      const shopResult = await queryDatabase(
         `select id, name, city, neighborhood, public_address, public_phone, booking_instructions
          from public.barbershops
          where slug = $1 and is_active = true
          limit 1`,
-        [demoSlug],
+        [getCurrentBarbershopSlug()],
       );
       const shop = shopResult.rows[0];
 
@@ -1947,17 +2110,17 @@ export async function handleRequest(request, response) {
         return;
       }
 
-      const serviceResult = await pool.query(
+      const serviceResult = await queryDatabase(
         `select id, name, description, duration_minutes, price_cents
          from public.services
          where barbershop_id = $1 and is_active = true
          order by sort_order`,
         [shop.id],
       );
-      const barberResult = await pool.query(
+      const barberResult = await queryDatabase(
         "select * from public.get_demo_public_barbers()",
       );
-      const bookingHorizonResult = await pool.query(
+      const bookingHorizonResult = await queryDatabase(
         "select public.get_demo_public_booking_horizon() as maximum_advance_days",
       );
       const maximumAdvanceDays = bookingHorizonResult.rows[0]?.maximum_advance_days;
@@ -1976,6 +2139,7 @@ export async function handleRequest(request, response) {
           bookingInstructions: shop.booking_instructions,
         },
         bookingWindow: { maximumAdvanceDays },
+        whatsappConsentEnabled: getCurrentBarbershopSlug() === demoSlug,
         services: serviceResult.rows,
         barbers: barberResult.rows.map((row) => ({
           id: row.barber_id,
@@ -2008,7 +2172,7 @@ export async function handleRequest(request, response) {
     }
 
     try {
-      const result = await pool.query(
+      const result = await queryDatabase(
         "select slot from public.get_demo_availability_with_blocks($1::date, $2::uuid, $3::uuid)",
         [bookingDate, serviceId, barberId],
       );
@@ -2033,7 +2197,7 @@ export async function handleRequest(request, response) {
       const startTime = body?.time;
       const customerName = typeof body?.name === "string" ? body.name.trim() : "";
       const customerPhone = typeof body?.phone === "string" ? body.phone.replace(/\D/g, "") : "";
-      const whatsappConsent = body?.whatsappConsent;
+      const whatsappConsent = getCurrentBarbershopSlug() === demoSlug && body?.whatsappConsent === true;
       const idempotencyKey = body?.idempotencyKey;
       const managementToken = body?.managementToken;
 
@@ -2047,7 +2211,7 @@ export async function handleRequest(request, response) {
         || /[\u0000-\u001f\u007f]/.test(customerName)
         || customerPhone.length < 10
         || customerPhone.length > 13
-        || typeof whatsappConsent !== "boolean"
+        || typeof body?.whatsappConsent !== "boolean"
         || !uuidPattern.test(idempotencyKey ?? "")
         || !managementTokenPattern.test(managementToken ?? "")
       ) {
@@ -2055,7 +2219,7 @@ export async function handleRequest(request, response) {
         return;
       }
 
-      const result = await pool.query(
+      const result = await queryDatabase(
         `select booking_id, service_id, service_name, barber_id, barber_name, starts_at, ends_at, status
          from public.create_demo_booking_with_policy(
            $1::uuid, $2::uuid, $3::date, $4::time, $5::text, $6::text,
@@ -2133,7 +2297,7 @@ export async function handleRequest(request, response) {
         return;
       }
 
-      const result = await pool.query(
+      const result = await queryDatabase(
         `select booking_id, service_id, service_name, barber_id, barber_name,
                 starts_at, ends_at, status, whatsapp_consent
          from public.get_demo_booking_with_consent($1::bytea)`,
@@ -2190,7 +2354,7 @@ export async function handleRequest(request, response) {
           : [];
       });
       await Promise.all(normalizedUpdates.map(({ providerMessageId, deliveryStatus }) =>
-        pool.query(
+        queryDatabase(
           "select public.record_demo_booking_notification_delivery($1::text, $2::text)",
           [providerMessageId, deliveryStatus],
         ),
@@ -2214,6 +2378,10 @@ export async function handleRequest(request, response) {
     }
 
     try {
+      if (getCurrentBarbershopSlug() !== demoSlug) {
+        sendJson(response, 409, { error: "A integração de WhatsApp desta barbearia ainda não está configurada." });
+        return;
+      }
       const body = await readJson(request);
       const managementToken = body?.managementToken;
       const whatsappConsent = body?.whatsappConsent;
@@ -2225,7 +2393,7 @@ export async function handleRequest(request, response) {
         return;
       }
 
-      const result = await pool.query(
+      const result = await queryDatabase(
         `select booking_id, service_id, service_name, barber_id, barber_name,
                 starts_at, ends_at, status, whatsapp_consent
          from public.update_demo_booking_whatsapp_consent($1::bytea, $2::boolean)`,
@@ -2262,7 +2430,7 @@ export async function handleRequest(request, response) {
         return;
       }
 
-      const result = await pool.query(
+      const result = await queryDatabase(
         `select booking_id, service_id, service_name, barber_id, barber_name,
                 starts_at, ends_at, status
          from public.cancel_demo_booking_with_pending($1::bytea)`,
@@ -2313,7 +2481,7 @@ export async function handleRequest(request, response) {
         return;
       }
 
-      const result = await pool.query(
+      const result = await queryDatabase(
         `select booking_id, service_id, service_name, barber_id, barber_name,
                 starts_at, ends_at, status
          from public.reschedule_demo_booking_with_policy($1::bytea, $2::date, $3::time)`,
@@ -2360,20 +2528,11 @@ export async function handleRequest(request, response) {
     return;
   }
 
-  sendJson(response, 404, { error: "Rota não encontrada." });
-}
-
-export default async function vercelHandler(request, response) {
-  const requestUrl = new URL(request.url ?? "/", "https://backend.invalid");
-  const forwardedPath = requestUrl.searchParams.get("__route");
-  const routePath = forwardedPath === "/api/health" ? "/health" : forwardedPath;
-
-  if (routePath?.startsWith("/") && !routePath.startsWith("//")) {
-    requestUrl.searchParams.delete("__route");
-    request.url = `${routePath}${requestUrl.search}`;
+      sendJson(response, 404, { error: "Rota não encontrada." });
+    });
+  } catch {
+    if (!response.headersSent) sendJson(response, 503, { error: "O serviço está temporariamente indisponível." });
   }
-
-  return handleRequest(request, response);
 }
 
 const server = createServer(handleRequest);

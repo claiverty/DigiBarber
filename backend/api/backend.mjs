@@ -1,4 +1,4 @@
-import { handleRequest } from "../server.mjs";
+import { handleRequest } from "../app.mjs";
 
 export default async function backend(request, response) {
   const requestUrl = new URL(request.url ?? "/", "https://backend.invalid");

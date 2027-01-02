@@ -1,5 +1,6 @@
 "use client";
 
+import { getActiveBarbershopHeaders } from "@/lib/team-api";
 import { useEffect, useState, type FormEvent } from "react";
 import type { User } from "firebase/auth";
 
@@ -31,6 +32,7 @@ async function requestTeam<T>(user: User, path: string, init?: RequestInit): Pro
     headers: {
       Accept: "application/json",
       Authorization: `Bearer ${token}`,
+      ...getActiveBarbershopHeaders(),
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
       ...init?.headers,
     },

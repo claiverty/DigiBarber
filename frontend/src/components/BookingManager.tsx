@@ -84,8 +84,11 @@ async function postBookingAction(
   return payload.booking;
 }
 
-export default function BookingManager({ apiUrl }: { apiUrl?: string }) {
+export default function BookingManager({ apiUrl, shopSlug, allowWhatsappConsent = false }: { apiUrl?: string; shopSlug?: string; allowWhatsappConsent?: boolean }) {
   const apiBase = apiUrl?.replace(/\/$/, "");
+  const shopApiRoot = shopSlug
+    ? `/api/barbershops/${encodeURIComponent(shopSlug)}`
+    : "/api/demo";
   const [accessInput, setAccessInput] = useState("");
   const [booking, setBooking] = useState<ManagedBooking | null>(null);
   const [lookupPending, setLookupPending] = useState(false);
@@ -117,7 +120,7 @@ export default function BookingManager({ apiUrl }: { apiUrl?: string }) {
     setAvailabilityError("");
     setConfirmingCancel(false);
     try {
-      const result = await postBookingAction(apiBase, "/api/demo/bookings/lookup", {
+      const result = await postBookingAction(apiBase, `${shopApiRoot}/bookings/lookup`, {
         managementToken,
       });
       setAccessInput(managementToken);
@@ -130,7 +133,7 @@ export default function BookingManager({ apiUrl }: { apiUrl?: string }) {
     } finally {
       setLookupPending(false);
     }
-  }, [apiBase]);
+  }, [apiBase, shopApiRoot]);
 
   useEffect(() => {
     const tokenFromLink = extractManagementToken(window.location.href);
@@ -158,7 +161,7 @@ export default function BookingManager({ apiUrl }: { apiUrl?: string }) {
 
     async function loadAvailability() {
       try {
-        const response = await fetch(`${apiBase}/api/demo/availability?${query}`, {
+        const response = await fetch(`${apiBase}${shopApiRoot}/availability?${query}`, {
           cache: "no-store",
           credentials: "omit",
           mode: "cors",
@@ -184,7 +187,7 @@ export default function BookingManager({ apiUrl }: { apiUrl?: string }) {
 
     void loadAvailability();
     return () => controller.abort();
-  }, [apiBase, booking?.barberId, booking?.serviceId, booking?.startsAt, booking?.status, rescheduleDate]);
+  }, [apiBase, booking?.barberId, booking?.serviceId, booking?.startsAt, booking?.status, rescheduleDate, shopApiRoot]);
 
   async function submitLookup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -198,7 +201,7 @@ export default function BookingManager({ apiUrl }: { apiUrl?: string }) {
     setError("");
     setNotice("");
     try {
-      const result = await postBookingAction(apiBase, "/api/demo/bookings/cancel", {
+      const result = await postBookingAction(apiBase, `${shopApiRoot}/bookings/cancel`, {
         managementToken,
       });
       setBooking(result);
@@ -219,7 +222,7 @@ export default function BookingManager({ apiUrl }: { apiUrl?: string }) {
     setError("");
     setNotice("");
     try {
-      const result = await postBookingAction(apiBase, "/api/demo/bookings/reschedule", {
+      const result = await postBookingAction(apiBase, `${shopApiRoot}/bookings/reschedule`, {
         managementToken,
         date: rescheduleDate,
         time: rescheduleTime,
@@ -243,7 +246,7 @@ export default function BookingManager({ apiUrl }: { apiUrl?: string }) {
     setError("");
     setNotice("");
     try {
-      const result = await postBookingAction(apiBase, "/api/demo/bookings/whatsapp-consent", {
+      const result = await postBookingAction(apiBase, `${shopApiRoot}/bookings/whatsapp-consent`, {
         managementToken,
         whatsappConsent,
       });
@@ -321,7 +324,7 @@ export default function BookingManager({ apiUrl }: { apiUrl?: string }) {
             </div>
 
             {booking.status === "pending" && <p className="booking-manager-hint">A equipe ainda precisa confirmar este pedido. O horário fica reservado enquanto isso.</p>}
-            {canCancel && typeof booking.whatsappConsent === "boolean" && (
+            {allowWhatsappConsent && canCancel && typeof booking.whatsappConsent === "boolean" && (
               <label className="booking-manager-consent">
                 <input
                   type="checkbox"

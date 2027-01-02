@@ -1,5 +1,6 @@
 "use client";
 
+import { getActiveBarbershopHeaders } from "@/lib/team-api";
 import { useEffect, useState } from "react";
 import type { User } from "firebase/auth";
 
@@ -27,7 +28,7 @@ async function requestTeam<T>(user: User, path: string, signal: AbortSignal): Pr
   if (!apiBase) throw new Error("A API da equipe não está configurada neste endereço.");
   const token = await user.getIdToken();
   const response = await fetch(`${apiBase}${path}`, {
-    headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+    headers: { Accept: "application/json", Authorization: `Bearer ${token}`, ...getActiveBarbershopHeaders() },
     credentials: "omit",
     mode: "cors",
     redirect: "error",
