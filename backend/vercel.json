@@ -3,7 +3,7 @@
   "rewrites": [
     {
       "source": "/health",
-      "destination": "/api/backend?__route=/health"
+      "destination": "/api/health"
     },
     {
       "source": "/api/:path*",
