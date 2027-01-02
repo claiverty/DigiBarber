@@ -7,8 +7,7 @@
     "node": ">=24.12.0"
   },
   "scripts": {
-    "dev": "node --env-file=../.env app.mjs",
-    "start": "node app.mjs"
+    "dev": "node --env-file=../.env app.mjs"
   },
   "dependencies": {
     "firebase-admin": "13.10.0",
